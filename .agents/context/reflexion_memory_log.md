@@ -47,5 +47,15 @@
 - **A fix has more than one caller**: taking the stop fallback out of `togglePlayPause` for the
   on-screen button also took it from the remote's Play/Pause key. Before changing a function for
   one caller, list the others.
+- **Android 8 misreads `z` followed by `m`**: its vector renderer starts the relative move from the
+  last point drawn, not from the start of the closed shape, so the next shape lands elsewhere
+  (found on a 2018 TV: the skip-previous icon). Material icons use that form a lot. Start every
+  shape with an absolute `M`; `VectorDrawableTest` fails on `z` + `m`.
+- **Rows that swap take focus with them**: when a page shows different rows after a change (PIN
+  set or removed), ask for focus on the first row again.
+- **Focused but not drawn**: a row that gets focus the moment it appears was drawn unfocused,
+  because `collectIsFocusedAsState` starts listening only after the focus event has gone by. It
+  looked like lost focus; pressing OK on the TV showed the row had it. `SettingsRow` reads its
+  focus with `onFocusChanged`. Check what a control does, not only how it looks.
 - **Not recording a failure is not a retry policy**: leaving a failed update check unrecorded made
   every return to the home screen ask GitHub again. A failure waits `UpdateSchedule.RETRY_MILLIS`.

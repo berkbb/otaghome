@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -471,6 +472,19 @@ private fun PinLockPage(viewModel: LauncherViewModel, firstRowFocus: FocusReques
     val context = LocalContext.current
     val notify = LocalNotice.current
     var action by remember { mutableStateOf<PinPageAction?>(null) }
+    // Setting or removing the PIN swaps the rows, and the row that had focus is gone with them:
+    // without this the page is left with nothing focused until an arrow is pressed
+    var hadPin by remember { mutableStateOf(lock.hasPin) }
+    LaunchedEffect(lock.hasPin) {
+        if (hadPin != lock.hasPin) {
+            hadPin = lock.hasPin
+            // Asked more than once: the closing PIN dialog can still take the first request with it
+            repeat(3) {
+                delay(150)
+                runCatching { firstRowFocus.requestFocus() }
+            }
+        }
+    }
 
     if (!lock.hasPin) {
         SettingsRow(
@@ -1504,7 +1518,10 @@ internal fun SettingsRow(
 ) {
     val palette = LocalPalette.current
     val interactionSource = remember { MutableInteractionSource() }
-    val isFocused by interactionSource.collectIsFocusedAsState()
+    // Read from the focus system itself: a row that is focused the moment it appears (the only row
+    // left after the others went) gets its focus before anything listens to the interaction
+    // source, and stayed drawn as unfocused
+    var isFocused by remember { mutableStateOf(false) }
     val primary = if (isFocused) palette.onFocus else palette.textPrimary
     val secondary = if (isFocused) palette.onFocus.copy(alpha = 0.75f) else palette.textSecondary
     Row(
@@ -1512,6 +1529,7 @@ internal fun SettingsRow(
             .fillMaxWidth()
             .clip(Corners.medium)
             .background(if (isFocused) palette.focus else palette.card)
+            .onFocusChanged { isFocused = it.isFocused }
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically

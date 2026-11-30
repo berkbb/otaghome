@@ -6,6 +6,17 @@ All notable changes to OtagHome are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-11-30
+
+### Fixed
+- **Icons on Android 8 TVs:** the "previous track" button of the Now Playing bar came out as a bar
+  and a stray corner, because Android 8 misplaces a shape that starts with a relative move after
+  a closed one. Every icon now names the place of each shape outright (20 icons rewritten; they
+  look the same on newer Android).
+- **Focus on the PIN lock page:** after setting the PIN the page was left with nothing focused
+  until an arrow was pressed, and after removing it the one row left had focus without showing
+  it. The first row takes focus, and settings rows always show the focus they have.
+
 ## [1.2.0] - 2026-11-30
 
 ### Added
