@@ -84,6 +84,8 @@ internal fun NowPlayingBar(
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onRewind: () -> Unit,
+    onForward: () -> Unit,
     onSwitchSession: () -> Unit,
     onToggleMute: () -> Unit,
     onStopOrDismiss: () -> Unit,
@@ -144,6 +146,17 @@ internal fun NowPlayingBar(
                                 onClick = onPrevious
                             )
                         }
+                        // Moving in the track needs a player that allows it and tells where it is
+                        val reported by position.collectAsState()
+                        val canSeek = shown.snapshot.canSeek && reported != null
+                        val seekSeconds = (NowPlayingLogic.SEEK_STEP_MS / 1000L).toInt()
+                        if (canSeek) {
+                            MediaControlButton(
+                                iconRes = R.drawable.ic_fast_rewind,
+                                contentDescription = stringResource(R.string.cd_media_rewind, seekSeconds),
+                                onClick = onRewind
+                            )
+                        }
                         if (NowPlayingLogic.canToggle(shown.snapshot)) {
                             val active = shown.snapshot.state == MediaState.PLAYING ||
                                 shown.snapshot.state == MediaState.BUFFERING
@@ -152,6 +165,13 @@ internal fun NowPlayingBar(
                                 contentDescription = stringResource(if (active) R.string.cd_media_pause else R.string.cd_media_play),
                                 buffering = shown.snapshot.state == MediaState.BUFFERING,
                                 onClick = onPlayPause
+                            )
+                        }
+                        if (canSeek) {
+                            MediaControlButton(
+                                iconRes = R.drawable.ic_fast_forward,
+                                contentDescription = stringResource(R.string.cd_media_forward, seekSeconds),
+                                onClick = onForward
                             )
                         }
                         if (shown.snapshot.canSkipNext) {
@@ -237,7 +257,8 @@ internal fun NowPlayingBar(
 
 /**
  * How far the track is, as a thin line between the time played and the track's length. Shown only
- * when the player tells both; it is not a control (the bar cannot seek).
+ * when the player tells both. The line itself is not a control; the Rewind and Forward buttons
+ * of the bar move in the track when the player allows it.
  */
 @Composable
 private fun MediaProgress(positionFlow: StateFlow<MediaPosition?>, sessionId: String) {

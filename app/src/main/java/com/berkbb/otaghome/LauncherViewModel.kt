@@ -339,6 +339,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun mediaPlayPause() = mediaMonitor.togglePlayPause()
     fun mediaPrevious() = mediaMonitor.skipPrevious()
     fun mediaNext() = mediaMonitor.skipNext()
+    fun mediaRewind() = mediaMonitor.seekBy(-NowPlayingLogic.SEEK_STEP_MS)
+    fun mediaForward() = mediaMonitor.seekBy(NowPlayingLogic.SEEK_STEP_MS)
     fun mediaSwitchSession() = mediaMonitor.switchSession()
     fun mediaToggleMute() = mediaMonitor.toggleMute()
     fun mediaStopOrDismiss() = mediaMonitor.stopOrDismiss()

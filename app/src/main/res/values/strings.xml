@@ -238,6 +238,8 @@
     <string name="cd_media_stop">Stop</string>
     <string name="cd_media_previous">Previous</string>
     <string name="cd_media_next">Next</string>
+    <string name="cd_media_rewind">Rewind %1$d seconds</string>
+    <string name="cd_media_forward">Forward %1$d seconds</string>
     <string name="settings_notification_access">Notification access</string>
     <string name="media_dialog_title">Show song info on the home screen?</string>
     <string name="media_dialog_text">OtagHome shows media controls while another app plays in the background. Basic controls work on their own; to show the song title, artist, artwork and open the playing app, OtagHome needs Notification access. It reads no notifications and sends nothing anywhere.</string>

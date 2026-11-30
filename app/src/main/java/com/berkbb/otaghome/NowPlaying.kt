@@ -48,7 +48,9 @@ data class MediaSnapshot(
     val canPause: Boolean,
     val canSkipPrevious: Boolean,
     val canSkipNext: Boolean,
-    val canStop: Boolean
+    val canStop: Boolean,
+    /** True when the player lets a controller move in the track. */
+    val canSeek: Boolean = false
 )
 
 /**
@@ -167,6 +169,21 @@ object NowPlayingLogic {
 
     fun canSkipNext(actions: Long): Boolean =
         (actions and PlaybackState.ACTION_SKIP_TO_NEXT) != 0L
+
+    fun canSeek(actions: Long): Boolean =
+        (actions and PlaybackState.ACTION_SEEK_TO) != 0L
+
+    /** One press of Rewind or Forward on the bar. */
+    const val SEEK_STEP_MS = 10_000L
+
+    /** Presses closer together than this continue from the place last asked for. */
+    const val SEEK_CHAIN_MS = 1_500L
+
+    /** Where a step of [deltaMs] from [fromMs] lands, kept inside the track. */
+    fun seekTarget(fromMs: Long, deltaMs: Long, durationMs: Long): Long {
+        val target = (fromMs + deltaMs).coerceAtLeast(0L)
+        return if (durationMs > 0L) target.coerceAtMost(durationMs) else target
+    }
 
     fun canStop(actions: Long): Boolean =
         (actions and PlaybackState.ACTION_STOP) != 0L
@@ -542,6 +559,30 @@ internal class NowPlayingMonitor(context: Context) {
         }
     }
 
+    private var lastSeekTargetMs = 0L
+    private var lastSeekAtMs = 0L
+    private var lastSeekSessionId: String? = null
+
+    /**
+     * Moves [deltaMs] in the track of the session on the bar; false when that cannot be done (the
+     * player does not allow it, or tells no position). Quick presses add up: the position a player
+     * reports lags behind a place just asked for.
+     */
+    fun seekBy(deltaMs: Long): Boolean {
+        val session = _state.value as? NowPlaying.Session ?: return false
+        val position = _position.value ?: return false
+        val controls = activeController?.transportControls ?: return false
+        if (!session.snapshot.canSeek) return false
+        val now = SystemClock.elapsedRealtime()
+        val chained = lastSeekSessionId == session.snapshot.id && now - lastSeekAtMs < NowPlayingLogic.SEEK_CHAIN_MS
+        val from = if (chained) lastSeekTargetMs else NowPlayingLogic.currentPosition(position, now) ?: return false
+        val target = NowPlayingLogic.seekTarget(from, deltaMs, position.durationMs)
+        lastSeekTargetMs = target
+        lastSeekAtMs = now
+        lastSeekSessionId = session.snapshot.id
+        return runCatching { controls.seekTo(target) }.isSuccess
+    }
+
     fun switchSession() {
         if (!enabled || !foreground || !sessionListenerRegistered) return
         val sessions = readSessions()
@@ -824,7 +865,8 @@ internal class NowPlayingMonitor(context: Context) {
             canPause = NowPlayingLogic.canPause(actions),
             canSkipPrevious = NowPlayingLogic.canSkipPrevious(actions),
             canSkipNext = NowPlayingLogic.canSkipNext(actions),
-            canStop = NowPlayingLogic.canStop(actions)
+            canStop = NowPlayingLogic.canStop(actions),
+            canSeek = NowPlayingLogic.canSeek(actions)
         )
     }
 

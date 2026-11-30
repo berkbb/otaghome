@@ -55,6 +55,6 @@
 - **Media controls**: docked bar above the footer when background audio plays (`Settings → Display →
   Media controls`, on by default), active only while the home screen is in the foreground. Uses
   `MediaSessionManager` via `MediaListenerService` when Notification access is granted (song
-  title with bounded marquee, artist, artwork, a progress line when the player tells position and length, open app, Previous/Play-Pause/Next/Switch player/Mute/Stop)
+  title with bounded marquee, artist, artwork, a progress line when the player tells position and length, 10-second Rewind/Forward when the player allows seeking, open app, Previous/Play-Pause/Next/Switch player/Mute/Stop)
   and falls back to `AudioPlaybackCallback` + media key events (Play/Pause/Mute/Stop + setup dialog)
   without permissions.

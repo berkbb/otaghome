@@ -624,6 +624,8 @@ fun LauncherScreen(
                                 if (nowPlaying != null) { viewModel.mediaNext(); true } else false
                             Key.MediaPrevious ->
                                 if (nowPlaying != null) { viewModel.mediaPrevious(); true } else false
+                            Key.MediaRewind -> nowPlaying != null && viewModel.mediaRewind()
+                            Key.MediaFastForward -> nowPlaying != null && viewModel.mediaForward()
                             else -> {
                                 val digit = event.key.toDigitChar()?.digitToIntOrNull()
                                 val favIndex = if (display.numberShortcuts && digit != null && event.nativeKeyEvent.repeatCount == 0) {
@@ -813,6 +815,8 @@ fun LauncherScreen(
                         onPlayPause = viewModel::mediaPlayPause,
                         onPrevious = viewModel::mediaPrevious,
                         onNext = viewModel::mediaNext,
+                        onRewind = { viewModel.mediaRewind() },
+                        onForward = { viewModel.mediaForward() },
                         onSwitchSession = viewModel::mediaSwitchSession,
                         onToggleMute = viewModel::mediaToggleMute,
                         onStopOrDismiss = viewModel::mediaStopOrDismiss,

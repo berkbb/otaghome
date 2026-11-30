@@ -7,7 +7,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersionName = "1.2.1"
+val appVersionName = "1.3.0"
 
 // Release signing, first match wins: keystore.properties (git-ignored), OTAGHOME_* environment
 // variables, or the TV apps' shared keystore ~/.signing/babadogan-tv-release.p12, whose password
@@ -40,7 +40,7 @@ android {
         applicationId = "com.berkbb.otaghome"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
+        versionCode = 8
         versionName = appVersionName
     }
 

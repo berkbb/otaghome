@@ -238,6 +238,8 @@
     <string name="cd_media_stop">Durdur</string>
     <string name="cd_media_previous">Önceki</string>
     <string name="cd_media_next">Sonraki</string>
+    <string name="cd_media_rewind">%1$d saniye geri</string>
+    <string name="cd_media_forward">%1$d saniye ileri</string>
     <string name="settings_notification_access">Bildirim erişimi</string>
     <string name="media_dialog_title">Ana ekranda şarkı bilgisi gösterilsin mi?</string>
     <string name="media_dialog_text">Başka bir uygulama arka planda çalarken OtagHome medya kontrollerini gösterir. Temel kontroller kendiliğinden çalışır; şarkı adı, sanatçı, kapak resmi ve çalan uygulamayı açmak için OtagHome\'un Bildirim erişimi gerekir. Hiçbir bildirimi okumaz ve hiçbir yere bir şey göndermez.</string>

@@ -298,4 +298,16 @@ class NowPlayingTest {
         assertEquals(340_000L, resumed.positionAtMs)
         assertEquals(60_000L, NowPlayingLogic.currentPosition(resumed, 340_000L))
     }
+
+    @Test
+    fun aStepInTheTrackStaysInsideIt() {
+        assertTrue(NowPlayingLogic.canSeek(PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_PLAY))
+        assertFalse(NowPlayingLogic.canSeek(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_STOP))
+        assertEquals(70_000L, NowPlayingLogic.seekTarget(60_000L, NowPlayingLogic.SEEK_STEP_MS, 180_000L))
+        assertEquals(50_000L, NowPlayingLogic.seekTarget(60_000L, -NowPlayingLogic.SEEK_STEP_MS, 180_000L))
+        assertEquals(0L, NowPlayingLogic.seekTarget(4_000L, -10_000L, 180_000L))
+        assertEquals(180_000L, NowPlayingLogic.seekTarget(175_000L, 10_000L, 180_000L))
+        // Length not known: only the start is a limit
+        assertEquals(185_000L, NowPlayingLogic.seekTarget(175_000L, 10_000L, 0L))
+    }
 }

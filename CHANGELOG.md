@@ -6,6 +6,14 @@ All notable changes to OtagHome are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-30
+
+### Added
+- **Rewind and Forward in the Now Playing bar:** when the player allows moving in the track and
+  tells where it is, the bar shows two more buttons that step 10 seconds back or forward (quick
+  presses add up), and the remote's Rewind and Fast-forward keys do the same. Players that do not
+  allow it (AirPlay music, live streams) show the bar as before.
+
 ## [1.2.1] - 2026-11-30
 
 ### Fixed

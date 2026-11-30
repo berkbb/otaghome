@@ -238,6 +238,8 @@
     <string name="cd_media_stop">Oprire</string>
     <string name="cd_media_previous">Anterior</string>
     <string name="cd_media_next">Următor</string>
+    <string name="cd_media_rewind">Înapoi %1$d secunde</string>
+    <string name="cd_media_forward">Înainte %1$d secunde</string>
     <string name="settings_notification_access">Acces la notificări</string>
     <string name="media_dialog_title">Afișați detaliile melodiei pe ecranul principal?</string>
     <string name="media_dialog_text">OtagHome afișează controale media când o altă aplicație redă în fundal. Controalele de bază funcționează direct; pentru a afișa titlul, artistul, coperta și a deschide aplicația, OtagHome are nevoie de Acces la notificări. Nu citește nicio notificare și nu trimite nimic nicăieri.</string>
