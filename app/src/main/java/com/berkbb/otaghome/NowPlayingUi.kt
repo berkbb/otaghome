@@ -1,6 +1,7 @@
 package com.berkbb.otaghome
 
 import android.os.Build
+import android.os.SystemClock
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -40,6 +41,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Docked Pitwall-styled media bar at the bottom of the home screen while background audio plays.
@@ -74,6 +77,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun NowPlayingBar(
     nowPlaying: NowPlaying?,
+    position: StateFlow<MediaPosition?>,
     visible: Boolean,
     onOpenApp: () -> Unit,
     onOpenAccessSetup: () -> Unit,
@@ -98,7 +102,7 @@ internal fun NowPlayingBar(
         modifier = modifier
     ) {
         if (shown != null) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 48.dp, end = 48.dp, top = 4.dp, bottom = 20.dp)
@@ -107,6 +111,10 @@ internal fun NowPlayingBar(
                     .background(palette.card)
                     .onFocusChanged { onFocusChange(it.hasFocus) }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -136,7 +144,7 @@ internal fun NowPlayingBar(
                                 onClick = onPrevious
                             )
                         }
-                        if (shown.snapshot.canPlay || shown.snapshot.canPause) {
+                        if (NowPlayingLogic.canToggle(shown.snapshot)) {
                             val active = shown.snapshot.state == MediaState.PLAYING ||
                                 shown.snapshot.state == MediaState.BUFFERING
                             MediaControlButton(
@@ -221,9 +229,72 @@ internal fun NowPlayingBar(
                     }
                 }
             }
+            if (shown is NowPlaying.Session) MediaProgress(position, shown.snapshot.id)
+            }
         }
     }
 }
+
+/**
+ * How far the track is, as a thin line between the time played and the track's length. Shown only
+ * when the player tells both; it is not a control (the bar cannot seek).
+ */
+@Composable
+private fun MediaProgress(positionFlow: StateFlow<MediaPosition?>, sessionId: String) {
+    // Collected here, so a player that reports its position every second redraws only this line
+    val reported by positionFlow.collectAsState()
+    // Between two tracks many players tell no length for a moment. The line stays, standing still,
+    // for that moment, so the bar does not shrink and grow back; it goes only if nothing follows.
+    var held by remember(sessionId) { mutableStateOf<MediaPosition?>(null) }
+    LaunchedEffect(reported, sessionId) {
+        val latest = reported
+        if (latest != null) held = latest
+        else {
+            delay(PROGRESS_HOLD_MILLIS)
+            held = null
+        }
+    }
+    val current = reported ?: held?.copy(playing = false) ?: return
+    val palette = LocalPalette.current
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    // Follows the clock, not an animation: it keeps moving with the TV's animations turned off.
+    // Paused or loading, the position stands still and nothing ticks.
+    LaunchedEffect(current) {
+        now = SystemClock.elapsedRealtime()
+        // Nothing to tick for once the end is reached
+        while (current.playing && (NowPlayingLogic.currentPosition(current, now) ?: current.durationMs) < current.durationMs) {
+            delay(PROGRESS_TICK_MILLIS)
+            now = SystemClock.elapsedRealtime()
+        }
+    }
+    val position = NowPlayingLogic.currentPosition(current, now) ?: return
+    val fraction = (position.toFloat() / current.durationMs).coerceIn(0f, 1f)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(text = NowPlayingLogic.formatTime(position), color = palette.textSecondary, fontSize = 12.sp, maxLines = 1)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(palette.textSecondary.copy(alpha = 0.25f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .height(4.dp)
+                    .background(palette.accent, CircleShape)
+            )
+        }
+        Text(text = NowPlayingLogic.formatTime(current.durationMs), color = palette.textSecondary, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+private const val PROGRESS_TICK_MILLIS = 1_000L
+private const val PROGRESS_HOLD_MILLIS = 2_000L
 
 @Composable
 private fun MediaInfoSection(

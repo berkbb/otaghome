@@ -138,4 +138,26 @@ class DeviceImagesTest {
         assertEquals("com.example.tv_1", DeviceImageCatalog.safeFileKey("com.example.tv:1"))
         assertEquals("app", DeviceImageCatalog.safeFileKey(""))
     }
+
+    @Test
+    fun onlyPicturesInsideTheFolderTakePartInRotation() {
+        val root = Files.createTempDirectory("otaghome-rotation").toFile()
+        try {
+            val folder = File(root, "Pictures").apply { mkdirs() }
+            val inside = File(folder, "a.jpg").apply { writeText("x") }
+            val nested = File(File(folder, "trips").apply { mkdirs() }, "b.jpg").apply { writeText("x") }
+            val outside = File(File(root, "imported_bg").apply { mkdirs() }, "bg_1.img").apply { writeText("x") }
+            val sibling = File(File(root, "Pictures2").apply { mkdirs() }, "c.jpg").apply { writeText("x") }
+
+            assertTrue(DeviceImageCatalog.isFileUnder(DeviceImageCatalog.fileUri(inside), folder))
+            assertTrue(DeviceImageCatalog.isFileUnder(DeviceImageCatalog.fileUri(nested), folder))
+            assertFalse(DeviceImageCatalog.isFileUnder(DeviceImageCatalog.fileUri(outside), folder))
+            assertFalse(DeviceImageCatalog.isFileUnder(DeviceImageCatalog.fileUri(sibling), folder))
+            assertFalse(DeviceImageCatalog.isFileUnder(DeviceImageCatalog.fileUri(File(folder, "../imported_bg/bg_1.img")), folder))
+            assertFalse(DeviceImageCatalog.isFileUnder("content://media/external/images/media/42", folder))
+            assertFalse(DeviceImageCatalog.isFileUnder("not a uri", folder))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

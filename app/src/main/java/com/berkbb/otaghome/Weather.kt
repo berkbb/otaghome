@@ -181,13 +181,16 @@ object WeatherParser {
             val count = if (dates != null && codes != null && mins != null && maxes != null) {
                 minOf(5, dates.length(), codes.length(), mins.length(), maxes.length())
             } else 0
-            (0 until count).map { i ->
-                DailyForecast(
-                    dateIso = dates!!.getString(i),
-                    code = codes!!.getInt(i),
-                    minTemp = mins!!.getDouble(i),
-                    maxTemp = maxes!!.getDouble(i)
-                )
+            // A day with a missing value is left out; it must not cost the current weather
+            (0 until count).mapNotNull { i ->
+                runCatching {
+                    DailyForecast(
+                        dateIso = dates!!.getString(i),
+                        code = codes!!.getInt(i),
+                        minTemp = mins!!.getDouble(i),
+                        maxTemp = maxes!!.getDouble(i)
+                    )
+                }.getOrNull()
             }
         } else emptyList()
         WeatherNow(

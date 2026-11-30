@@ -23,3 +23,29 @@
   there after an I/O error or a 5xx (never after 404), accepts only addresses under
   `api.github.com/repos/berkbb/otaghome/releases/assets/`, and verifies the digest as before. The
   network is injected (`open`) so the fallback has a JVM test.
+- **A lock is only as strong as its other doors**: the PIN guarded the app card and Settings, but
+  Reset, Restore (`prefs.clear()` with the lock keys left out of the backup) and the Now Playing
+  bar's "open app" all went around it. Anything that opens an app goes through
+  `LockSettings.isAppLocked`; anything that replaces the preferences keeps `Backup.lockEntries` or
+  asks for the PIN first. Wrong tries are counted in `pin_failures` (`PinThrottle`).
+- **"Not in the list" is not "first in the list"**: the picture rotation took the first picture of
+  OtagHome's folder when the current one was not in it, replacing (and deleting the copy of) a
+  picture the user picked elsewhere. Rotation runs only when `DeviceImageCatalog.isFileUnder` says
+  the current picture is in the folder.
+- **Recreated is not launched**: `onCreate` and `LaunchedEffect(Unit)` run again after `recreate()`
+  and configuration changes. What must happen once per launch asks the ViewModel
+  (`takeLaunchRotation`), which lives through them.
+- **A failed attempt is not a done one**: the update check stored its time even when it failed, so
+  a TV that started before Wi-Fi was up waited a whole interval. Record the time only when
+  `UpdateSchedule.countsAsChecked`.
+- **A new copy every read**: `MediaController.getMetadata()` hands out a newly parcelled bitmap each
+  time, so `System.identityHashCode` never matched and the art was rescaled on every playback
+  update. The cache key is a fingerprint of a few pixels (`NowPlayingLogic.artFingerprint`).
+- **What changes every second stays out of the shared state**: the track position was first put in
+  `MediaSnapshot`, which made every playback report a new `NowPlaying` state and redrew the whole
+  home screen. It lives in its own flow (`MediaPosition`), collected only by the progress line.
+- **A fix has more than one caller**: taking the stop fallback out of `togglePlayPause` for the
+  on-screen button also took it from the remote's Play/Pause key. Before changing a function for
+  one caller, list the others.
+- **Not recording a failure is not a retry policy**: leaving a failed update check unrecorded made
+  every return to the home screen ask GitHub again. A failure waits `UpdateSchedule.RETRY_MILLIS`.

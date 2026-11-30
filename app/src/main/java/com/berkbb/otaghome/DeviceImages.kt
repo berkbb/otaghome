@@ -131,6 +131,17 @@ object DeviceImageCatalog {
         return if (index < 0) ordered.first().uri else ordered[(index + 1) % ordered.size].uri
     }
 
+    /**
+     * True when [uri] is a `file://` picture inside [dir]. Only OtagHome's own folder rotates: a
+     * picture picked elsewhere is not in the list and must not be replaced by the rotation.
+     */
+    fun isFileUnder(uri: String, dir: File): Boolean = runCatching {
+        val parsed = URI(uri)
+        if (parsed.scheme != "file" || parsed.path.isNullOrEmpty()) return false
+        val root = dir.canonicalFile.path.trimEnd(File.separatorChar) + File.separatorChar
+        File(parsed.path).canonicalFile.path.startsWith(root)
+    }.getOrDefault(false)
+
     fun safeFileKey(packageName: String): String =
         packageName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "app" }.take(64)
 }
@@ -150,13 +161,7 @@ internal fun Context.hasStorageImagePermission(): Boolean =
         PackageManager.PERMISSION_GRANTED
 
 /** True when a non-stub app (such as a file manager) handles `ACTION_GET_CONTENT` for images. */
-internal fun Context.hasImageContentPicker(): Boolean {
-    val intent = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
-    val handler = runCatching {
-        packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-    }.getOrNull()
-    return HomeOverride.isRealScreen(handler)
-}
+internal fun Context.hasImageContentPicker(): Boolean = hasDocumentPicker(Intent.ACTION_GET_CONTENT, "image/*")
 
 internal fun Context.openImageStream(uriString: String): InputStream? {
     val parsed = Uri.parse(uriString)

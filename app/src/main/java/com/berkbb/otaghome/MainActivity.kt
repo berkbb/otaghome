@@ -99,9 +99,11 @@ class MainActivity : ComponentActivity() {
         val today = todayEpochDay()
         val rawBackground = BackgroundSpec.decode(prefs.getString(KEY_BACKGROUND, null))
         val storedDay = prefs.getLong(KEY_BG_ROTATION_DAY, -1L)
+        // Recreating the activity (restore, reset, a configuration change) is not a launch
+        val isLaunch = viewModel.takeLaunchRotation()
         val initialBackground = if (rawBackground is BackgroundSpec.Preset) {
             when {
-                initialRotation == PresetRotation.ON_LAUNCH -> {
+                initialRotation == PresetRotation.ON_LAUNCH && isLaunch -> {
                     val rotated = BackgroundSpec.Preset(PresetRotator.next(rawBackground.image))
                     prefs.edit {
                         putString(KEY_BACKGROUND, rotated.encode())
@@ -154,9 +156,12 @@ class MainActivity : ComponentActivity() {
                     }
                     return
                 }
+                // Only OtagHome's own folder rotates; a picture picked elsewhere stays until the user changes it
                 val images = withContext(Dispatchers.IO) {
-                    DeviceImageCatalog.scanDirectory(localPicturesDir(), "", Build.VERSION.SDK_INT)
-                }
+                    val folder = localPicturesDir()
+                    if (!DeviceImageCatalog.isFileUnder(current.uri, folder)) null
+                    else DeviceImageCatalog.scanDirectory(folder, "", Build.VERSION.SDK_INT)
+                } ?: return
                 val nextUri = DeviceImageCatalog.nextImageUri(current.uri, images) ?: return
                 val nextBg = BackgroundSpec.Image(nextUri)
                 releaseImagePermission(background, nextBg)
@@ -167,7 +172,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
             LaunchedEffect(Unit) {
-                rotateLocalImageIfDue(initialBackground, initialRotation)
+                if (initialRotation != PresetRotation.ON_LAUNCH || isLaunch) {
+                    rotateLocalImageIfDue(initialBackground, initialRotation)
+                }
             }
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner, bgRotation, background) {
@@ -782,12 +789,25 @@ fun LauncherScreen(
                     }
                     NowPlayingBar(
                         nowPlaying = nowPlaying,
+                        position = viewModel.mediaPosition,
                         visible = showMediaBar,
                         onOpenApp = {
-                            val label = (nowPlaying as? NowPlaying.Session)?.snapshot?.appLabel.orEmpty()
-                            if (!viewModel.mediaOpenApp() && label.isNotEmpty()) {
-                                notify(Notice(context.getString(R.string.msg_launch_failed, label), R.drawable.ic_error))
+                            val snapshot = (nowPlaying as? NowPlaying.Session)?.snapshot
+                            val label = snapshot?.appLabel.orEmpty()
+                            val open = {
+                                // The bar may have moved on to another app while the PIN was typed:
+                                // then there is nothing to open, and nothing failed either
+                                val onBar = (viewModel.nowPlaying.value as? NowPlaying.Session)?.snapshot?.packageName
+                                if (onBar == snapshot?.packageName &&
+                                    !viewModel.mediaOpenApp(snapshot?.packageName) && label.isNotEmpty()) {
+                                    notify(Notice(context.getString(R.string.msg_launch_failed, label), R.drawable.ic_error))
+                                }
                             }
+                            // A locked app asks for the PIN here too, as its card does. The PIN is for
+                            // that app: mediaOpenApp opens nothing if the bar moved on to another one.
+                            if (snapshot != null && lockSettings.isAppLocked(snapshot.packageName)) {
+                                pendingPinAction = label.ifEmpty { snapshot.packageName } to open
+                            } else open()
                         },
                         onOpenAccessSetup = { showMediaAccessDialog = true },
                         onPlayPause = viewModel::mediaPlayPause,
@@ -976,10 +996,9 @@ fun LauncherScreen(
         }
 
         pendingPinAction?.let { (title, action) ->
-            PinDialog(
+            VerifyPinDialog(
+                viewModel = viewModel,
                 title = title,
-                mode = PinDialogMode.VERIFY,
-                verify = viewModel::verifyPin,
                 onSuccess = { action() },
                 onDismiss = { pendingPinAction = null }
             )

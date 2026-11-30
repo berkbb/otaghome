@@ -512,24 +512,21 @@ private fun PinLockPage(viewModel: LauncherViewModel, firstRowFocus: FocusReques
             },
             onDismiss = { action = null }
         )
-        PinPageAction.VERIFY_CHANGE -> PinDialog(
+        PinPageAction.VERIFY_CHANGE -> VerifyPinDialog(
+            viewModel = viewModel,
             title = stringResource(R.string.pin_enter_current),
-            mode = PinDialogMode.VERIFY,
-            verify = viewModel::verifyPin,
             onSuccess = { action = PinPageAction.SET_AFTER_VERIFY },
             onDismiss = { action = null }
         )
-        PinPageAction.VERIFY_TOGGLE_SETTINGS -> PinDialog(
+        PinPageAction.VERIFY_TOGGLE_SETTINGS -> VerifyPinDialog(
+            viewModel = viewModel,
             title = stringResource(R.string.settings_pin_lock),
-            mode = PinDialogMode.VERIFY,
-            verify = viewModel::verifyPin,
             onSuccess = { viewModel.toggleLockSettings() },
             onDismiss = { action = null }
         )
-        PinPageAction.VERIFY_REMOVE -> PinDialog(
+        PinPageAction.VERIFY_REMOVE -> VerifyPinDialog(
+            viewModel = viewModel,
             title = stringResource(R.string.pin_remove),
-            mode = PinDialogMode.VERIFY,
-            verify = viewModel::verifyPin,
             onSuccess = {
                 viewModel.removePin()
                 notify(Notice(context.getString(R.string.msg_pin_removed), R.drawable.ic_lock_open))
@@ -791,6 +788,11 @@ private fun BackupPage(
     val hasOpenPicker = remember(context) { context.hasDocumentPicker(Intent.ACTION_OPEN_DOCUMENT, "application/json") }
     val localFile = remember(context) { context.localBackupFile() }
     var confirmingReset by remember { mutableStateOf(false) }
+    // Resetting removes the PIN and the app locks with everything else, so it asks for the PIN
+    val lock by viewModel.lockSettings.collectAsState()
+    var verifyingReset by remember { mutableStateOf(false) }
+    // Restoring replaces every setting but the lock itself, so it asks for the PIN as well
+    var verifyingRestore by remember { mutableStateOf(false) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         val written = runCatching {
@@ -835,28 +837,29 @@ private fun BackupPage(
             }
         }
     )
+    val startRestore = {
+        if (hasOpenPicker) {
+            if (runCatching { restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }.isFailure) {
+                notify(Notice(context.getString(R.string.msg_launch_failed, restoreLabel), R.drawable.ic_error))
+            }
+        } else if (!localFile.isFile) {
+            notify(Notice(context.getString(R.string.msg_backup_local_missing, localFile.absolutePath), R.drawable.ic_error))
+        } else {
+            val text = runCatching { localFile.readText() }.getOrNull()
+            if (text != null && viewModel.importBackup(text)) {
+                busy()
+                onRestored()
+            } else {
+                notify(Notice(context.getString(R.string.msg_backup_invalid), R.drawable.ic_error))
+            }
+        }
+    }
     SettingsRow(
         iconRes = R.drawable.ic_restore,
         title = restoreLabel,
         value = if (hasOpenPicker) stringResource(R.string.backup_restore_hint)
         else stringResource(R.string.backup_restore_local_hint, localFile.absolutePath),
-        onClick = {
-            if (hasOpenPicker) {
-                if (runCatching { restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }.isFailure) {
-                    notify(Notice(context.getString(R.string.msg_launch_failed, restoreLabel), R.drawable.ic_error))
-                }
-            } else if (!localFile.isFile) {
-                notify(Notice(context.getString(R.string.msg_backup_local_missing, localFile.absolutePath), R.drawable.ic_error))
-            } else {
-                val text = runCatching { localFile.readText() }.getOrNull()
-                if (text != null && viewModel.importBackup(text)) {
-                    busy()
-                    onRestored()
-                } else {
-                    notify(Notice(context.getString(R.string.msg_backup_invalid), R.drawable.ic_error))
-                }
-            }
-        }
+        onClick = { if (lock.hasPin) verifyingRestore = true else startRestore() }
     )
     SettingsRow(
         iconRes = R.drawable.ic_delete,
@@ -869,8 +872,33 @@ private fun BackupPage(
             title = stringResource(R.string.reset_confirm_title),
             message = stringResource(R.string.reset_confirm_text),
             confirmLabel = stringResource(R.string.btn_reset),
-            onConfirm = { busy(); onResetAll() },
+            onConfirm = {
+                if (lock.hasPin) verifyingReset = true
+                else {
+                    busy()
+                    onResetAll()
+                }
+            },
             onDismiss = { confirmingReset = false }
+        )
+    }
+    if (verifyingRestore) {
+        VerifyPinDialog(
+            viewModel = viewModel,
+            title = restoreLabel,
+            onSuccess = { startRestore() },
+            onDismiss = { verifyingRestore = false }
+        )
+    }
+    if (verifyingReset) {
+        VerifyPinDialog(
+            viewModel = viewModel,
+            title = stringResource(R.string.settings_reset_all),
+            onSuccess = {
+                busy()
+                onResetAll()
+            },
+            onDismiss = { verifyingReset = false }
         )
     }
 }

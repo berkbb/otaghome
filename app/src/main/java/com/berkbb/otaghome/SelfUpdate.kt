@@ -72,6 +72,27 @@ object UpdateSchedule {
         return nowMillis - lastCheckedMillis >= interval.millis
     }
 
+    /**
+     * True when the check got an answer. One that failed (no network yet when the TV starts) is not
+     * remembered as done, or the next try would wait a whole day or week.
+     */
+    fun countsAsChecked(status: UpdateStatus): Boolean =
+        status is UpdateStatus.UpToDate || status is UpdateStatus.Available || status is UpdateStatus.Unavailable
+
+    /** How long a check that got no answer waits before the next try. */
+    const val RETRY_MILLIS = 15 * 60_000L
+
+    /** The wait before the one immediate second try of an automatic check that got no answer. */
+    const val QUICK_RETRY_MILLIS = 60_000L
+
+    /**
+     * False for [RETRY_MILLIS] after a check that failed at [lastFailedMillis] (0 when none did),
+     * so that a TV without network, or a service that answers with an error, is not asked again
+     * every time the home screen comes up. Both times are on the same clock.
+     */
+    fun mayRetry(lastFailedMillis: Long, nowMillis: Long): Boolean =
+        lastFailedMillis <= 0L || nowMillis < lastFailedMillis || nowMillis - lastFailedMillis >= RETRY_MILLIS
+
     fun shouldNotify(latestVersion: String, lastNotifiedVersion: String?): Boolean =
         latestVersion.isNotBlank() && latestVersion != lastNotifiedVersion
 }

@@ -19,4 +19,7 @@
   `READ_EXTERNAL_STORAGE` up to Android 12) is requested only when the user asks to browse TV
   folders in Settings → Background, stays strictly local on the device and sends nothing anywhere.
 - Optional 4-digit PIN lock (`PinLock`) stores only a per-device random salt and SHA-256 hash
-  locally, excluded from exported JSON backups.
+  locally, excluded from exported JSON backups. Restoring a backup leaves the lock as it is,
+  restoring and resetting everything both ask for the PIN, and wrong tries are slowed down (`PinThrottle`); the
+  count of wrong tries (`pin_failures`) and the end of the wait (`pin_locked_until`) stay on the
+  device too. Every PIN check goes through `VerifyPinDialog`.

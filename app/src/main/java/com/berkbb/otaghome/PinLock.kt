@@ -76,6 +76,39 @@ object PinLock {
     }
 }
 
+/**
+ * Slows down guessing: after every [FREE_TRIES] wrong tries in a row the PIN cannot be tried for a
+ * while, 30 seconds at first and twice as long each time, up to 5 minutes.
+ */
+object PinThrottle {
+    const val FREE_TRIES = 5
+    private const val BASE_MILLIS = 30_000L
+    private const val MAX_MILLIS = 300_000L
+
+    /** The wait that starts after the [failures]th wrong try in a row; 0 when there is none. */
+    fun lockoutMillis(failures: Int): Long {
+        if (failures < FREE_TRIES || failures % FREE_TRIES != 0) return 0L
+        val step = (failures / FREE_TRIES - 1).coerceAtMost(10)
+        return (BASE_MILLIS shl step).coerceAtMost(MAX_MILLIS)
+    }
+
+    /**
+     * The wait still to serve when OtagHome starts with [failures] wrong tries on record. The end
+     * of the wait is kept as a time of day ([lockedUntilWall], against [nowWall]) so that a wait
+     * already served is not imposed again, and a clock set back cannot make it longer than it was.
+     */
+    fun remainingAtStart(failures: Int, lockedUntilWall: Long, nowWall: Long): Long {
+        val full = lockoutMillis(failures)
+        if (full == 0L) return 0L
+        // Nothing on record (the count is from an older version): the whole wait, once
+        if (lockedUntilWall <= 0L) return full
+        return (lockedUntilWall - nowWall).coerceIn(0L, full)
+    }
+
+    /** [millis] as whole seconds, rounded up, for the countdown. */
+    fun secondsLeft(millis: Long): Int = if (millis <= 0L) 0 else ((millis + 999L) / 1000L).toInt()
+}
+
 enum class PinDialogMode { VERIFY, SET }
 
 /**
@@ -87,6 +120,8 @@ internal fun PinDialog(
     title: String,
     mode: PinDialogMode,
     verify: ((String) -> Boolean)? = null,
+    /** Milliseconds until the PIN can be tried again (see [PinThrottle]); checked in VERIFY mode. */
+    lockoutRemaining: (() -> Long)? = null,
     onSuccess: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -95,8 +130,22 @@ internal fun PinDialog(
     var digits by remember { mutableStateOf("") }
     var firstEntry by remember { mutableStateOf<String?>(null) }
     var errorRes by remember { mutableStateOf<Int?>(null) }
+    var lockedSeconds by remember { mutableIntStateOf(PinThrottle.secondsLeft(lockoutRemaining?.invoke() ?: 0L)) }
+
+    fun readLockout() {
+        lockedSeconds = PinThrottle.secondsLeft(lockoutRemaining?.invoke() ?: 0L)
+    }
+    // The countdown follows the clock, not an animation, and runs only during a wait
+    val locked = lockedSeconds > 0
+    LaunchedEffect(locked) {
+        while (lockedSeconds > 0) {
+            delay(500)
+            readLockout()
+        }
+    }
 
     fun enterDigit(digit: Char) {
+        if (lockedSeconds > 0) return
         errorRes = null
         if (digits.length >= PinLock.PIN_LENGTH) return
         val next = digits + digit
@@ -111,6 +160,7 @@ internal fun PinDialog(
             } else {
                 digits = ""
                 errorRes = R.string.pin_wrong
+                readLockout()
             }
         } else {
             val expected = firstEntry
@@ -206,8 +256,10 @@ internal fun PinDialog(
 
                 // Fixed-height feedback line so validation messages never shift focused keypad keys
                 Box(modifier = Modifier.height(20.dp), contentAlignment = Alignment.Center) {
-                    errorRes?.let { res ->
-                        Text(text = stringResource(res), color = palette.error, fontSize = 13.sp, textAlign = TextAlign.Center)
+                    val feedback = if (lockedSeconds > 0) stringResource(R.string.pin_locked_out, lockedSeconds)
+                    else errorRes?.let { stringResource(it) }
+                    feedback?.let { text ->
+                        Text(text = text, color = palette.error, fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 1)
                     }
                 }
 
@@ -286,6 +338,25 @@ private fun PinKeyButton(
         )
     }
 }
+
+/**
+ * [PinDialog] asking for the current PIN, with the wait after too many wrong tries. Every place
+ * that checks the PIN uses this, so none can leave the wait out.
+ */
+@Composable
+internal fun VerifyPinDialog(
+    viewModel: LauncherViewModel,
+    title: String,
+    onSuccess: (String) -> Unit,
+    onDismiss: () -> Unit
+) = PinDialog(
+    title = title,
+    mode = PinDialogMode.VERIFY,
+    verify = viewModel::verifyPin,
+    lockoutRemaining = viewModel::pinLockoutRemaining,
+    onSuccess = onSuccess,
+    onDismiss = onDismiss
+)
 
 /** Maps hardware/remote number keys (top row or numpad) to their digit char, or null otherwise. */
 internal fun Key.toDigitChar(): Char? = when (this) {

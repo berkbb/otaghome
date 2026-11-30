@@ -109,4 +109,19 @@ class DisplayTest {
         assertNull(Backup.decode("""{"format":"something-else","prefs":{}}"""))
         assertNull(Backup.decode("not json"))
     }
+
+    @Test
+    fun pinLockStaysOnThisTvWhenABackupIsRestored() {
+        val prefs = mapOf<String, Any>(
+            "pin_hash" to "abc", "pin_salt" to "def", "lock_settings" to true,
+            "locked_apps" to "com.example.video", "pin_failures" to 3, "pin_locked_until" to 99L,
+            "card_size" to "LARGE"
+        )
+        assertEquals(prefs - "card_size", Backup.lockEntries(prefs))
+        assertTrue(Backup.lockEntries(mapOf("card_size" to "LARGE")).isEmpty())
+        // None of it travels in a backup, and a hand-made backup cannot bring a lock of its own
+        assertEquals(mapOf<String, Any>("card_size" to "LARGE"), Backup.decode(Backup.encode(prefs)))
+        val forged = """{"format":"otaghome-backup","version":1,"prefs":{"pin_failures":{"t":"i","v":0},"locked_apps":{"t":"s","v":""}}}"""
+        assertTrue(Backup.decode(forged)!!.isEmpty())
+    }
 }

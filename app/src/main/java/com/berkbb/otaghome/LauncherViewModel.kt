@@ -11,6 +11,7 @@ import android.content.pm.ResolveInfo
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.UserHandle
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -20,6 +21,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -103,10 +105,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private const val KEY_CUSTOM_LABELS = "custom_labels"
         private const val KEY_CATEGORIES = "categories"
         private const val KEY_CUSTOM_ART = "custom_art"
-        private const val KEY_PIN_HASH = "pin_hash"
-        private const val KEY_PIN_SALT = "pin_salt"
-        private const val KEY_LOCK_SETTINGS = "lock_settings"
-        private const val KEY_LOCKED_APPS = "locked_apps"
+        // The PIN lock's keys are named once, in Backup, which keeps them out of backups
+        private const val KEY_PIN_HASH = Backup.KEY_PIN_HASH
+        private const val KEY_PIN_SALT = Backup.KEY_PIN_SALT
+        private const val KEY_LOCK_SETTINGS = Backup.KEY_LOCK_SETTINGS
+        private const val KEY_LOCKED_APPS = Backup.KEY_LOCKED_APPS
+        private const val KEY_PIN_FAILURES = Backup.KEY_PIN_FAILURES
+        private const val KEY_PIN_LOCKED_UNTIL = Backup.KEY_PIN_LOCKED_UNTIL
         // Banners are 16:9 (320×180 dp in the platform guidelines); icons are drawn at most 96 dp
         private const val BANNER_WIDTH_PX = 480
         private const val BANNER_HEIGHT_PX = 270
@@ -280,6 +285,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val mediaMonitor = NowPlayingMonitor(application)
     val nowPlaying: StateFlow<NowPlaying?> = mediaMonitor.state
     val hasMediaAccess: StateFlow<Boolean> = mediaMonitor.hasAccess
+    val mediaPosition: StateFlow<MediaPosition?> = mediaMonitor.position
 
     private val networkMonitor = NetworkMonitor(application)
     val networkStatus: StateFlow<NetworkStatus> = networkMonitor.status
@@ -336,7 +342,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun mediaSwitchSession() = mediaMonitor.switchSession()
     fun mediaToggleMute() = mediaMonitor.toggleMute()
     fun mediaStopOrDismiss() = mediaMonitor.stopOrDismiss()
-    fun mediaOpenApp(): Boolean = mediaMonitor.openApp()
+    fun mediaOpenApp(expectedPackage: String? = null): Boolean = mediaMonitor.openApp(expectedPackage)
 
     /** Remembered for the "last used" start tab. */
     fun rememberTab(tab: LauncherTab) {
@@ -360,9 +366,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      */
     fun importBackup(json: String): Boolean {
         val values = Backup.decode(json) ?: return false
+        // The PIN lock belongs to this TV and is in no backup: restoring must not remove it
+        val lock = Backup.lockEntries(prefs.all)
         prefs.edit(commit = true) {
             clear()
-            values.forEach { (key, value) ->
+            (values + lock).forEach { (key, value) ->
                 when (value) {
                     is String -> putString(key, value)
                     is Int -> putInt(key, value)
@@ -372,23 +380,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
-        getApplication<Application>().clearInternalImageCaches()
-        _uiState.update { readUiPrefs(it) }
-        _weatherSettings.value = readWeatherSettings()
-        _weather.value = null
-        autoPlace = null
-        _display.value = readDisplay()
-        _lockSettings.value = readLockSettings()
-        _autoUpdateNotice.value = null
-        mediaMonitor.setEnabled(_display.value.mediaControls)
-        mediaMonitor.refresh()
-        refreshWeather(force = true)
+        reloadAllState()
         return true
     }
 
-    /** Wipes every preference and internal cached cover/image, returning the launcher to defaults. */
+    /**
+     * Wipes every preference and internal cached cover/image, returning the launcher to defaults.
+     * With a PIN set, the screen asks for it first (see the Backup page).
+     */
     fun resetAllSettings() {
         prefs.edit(commit = true) { clear() }
+        reloadAllState()
+    }
+
+    /** Reads every setting again after the preferences were replaced as a whole. */
+    private fun reloadAllState() {
         getApplication<Application>().clearInternalImageCaches()
         _uiState.update { readUiPrefs(it) }
         _weatherSettings.value = readWeatherSettings()
@@ -396,10 +402,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         autoPlace = null
         _display.value = readDisplay()
         _lockSettings.value = readLockSettings()
+        pinFailures = prefs.getInt(KEY_PIN_FAILURES, 0)
+        if (pinFailures == 0) pinLockedUntil = 0L
         _autoUpdateNotice.value = null
         mediaMonitor.setEnabled(_display.value.mediaControls)
         mediaMonitor.refresh()
         refreshApps()
+        refreshWeather(force = true)
+    }
+
+    private var launchRotationTaken = false
+
+    /**
+     * True the first time it is asked in this run of the app: the "on launch" background rotation
+     * happens once, not again each time the activity is recreated.
+     */
+    fun takeLaunchRotation(): Boolean {
+        val first = !launchRotationTaken
+        launchRotationTaken = true
+        return first
     }
 
     private val _update = MutableStateFlow<UpdateStatus>(UpdateStatus.Idle)
@@ -409,6 +430,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _autoUpdateNotice = MutableStateFlow<String?>(null)
     val autoUpdateNotice: StateFlow<String?> = _autoUpdateNotice.asStateFlow()
     private var autoCheckJob: Job? = null
+    /** `SystemClock.elapsedRealtime()` of the last automatic check that got no answer; 0 when none. */
+    private var lastFailedAutoCheck = 0L
 
     init {
         mediaMonitor.setEnabled(_display.value.mediaControls)
@@ -421,6 +444,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             MediaListenerService.connected.collect { mediaMonitor.refresh() }
+        }
+        // A check that failed for want of network is tried again as soon as there is one
+        viewModelScope.launch {
+            var wasOffline = false
+            networkMonitor.status.collect { status ->
+                val offline = status == NetworkStatus.Offline
+                // Only the moment the network comes up: a changing Wi-Fi strength is not a reason
+                if (wasOffline && !offline && lastFailedAutoCheck != 0L) {
+                    lastFailedAutoCheck = 0L
+                    maybeAutoCheckUpdate()
+                }
+                wasOffline = offline
+            }
         }
         viewModelScope.launch {
             InstallFailures.events.collect { _updateInstall.value = UpdateInstall.Failed(R.string.update_install_failed) }
@@ -443,7 +479,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _updateInstall.value = UpdateInstall.Idle
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { SelfUpdate.check(BuildConfig.VERSION_NAME) }
-            prefs.edit { putLong(KEY_UPDATE_LAST_CHECKED, System.currentTimeMillis()) }
+            rememberUpdateCheck(result)
             _update.value = result
         }
     }
@@ -454,9 +490,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val lastChecked = prefs.getLong(KEY_UPDATE_LAST_CHECKED, 0L)
         if (!UpdateSchedule.shouldCheck(interval, lastChecked, System.currentTimeMillis())) return
         if (_update.value == UpdateStatus.Checking || autoCheckJob?.isActive == true) return
+        if (!UpdateSchedule.mayRetry(lastFailedAutoCheck, SystemClock.elapsedRealtime())) return
         autoCheckJob = viewModelScope.launch {
-            val status = withContext(Dispatchers.IO) { SelfUpdate.check(BuildConfig.VERSION_NAME) }
-            prefs.edit { putLong(KEY_UPDATE_LAST_CHECKED, System.currentTimeMillis()) }
+            var status = withContext(Dispatchers.IO) { SelfUpdate.check(BuildConfig.VERSION_NAME) }
+            // Started while the TV was still connecting: one more try a minute later, in case the
+            // network came up while the first was waiting for its answer
+            if (!UpdateSchedule.countsAsChecked(status)) {
+                delay(UpdateSchedule.QUICK_RETRY_MILLIS)
+                status = withContext(Dispatchers.IO) { SelfUpdate.check(BuildConfig.VERSION_NAME) }
+            }
+            lastFailedAutoCheck = if (UpdateSchedule.countsAsChecked(status)) 0L else SystemClock.elapsedRealtime()
+            rememberUpdateCheck(status)
             _update.value = status
             if (status is UpdateStatus.Available) {
                 val lastNotified = prefs.getString(KEY_UPDATE_LAST_NOTIFIED, null)
@@ -465,6 +509,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     _autoUpdateNotice.value = status.latest
                 }
             }
+        }
+    }
+
+    /** A check that got no answer (no network yet) does not count, so the next start tries again. */
+    private fun rememberUpdateCheck(status: UpdateStatus) {
+        if (UpdateSchedule.countsAsChecked(status)) {
+            prefs.edit { putLong(KEY_UPDATE_LAST_CHECKED, System.currentTimeMillis()) }
         }
     }
 
@@ -645,9 +696,30 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         refreshApps()
     }
 
+    /** Wrong tries in a row, kept across restarts so that restarting OtagHome gives no fresh tries. */
+    private var pinFailures = prefs.getInt(KEY_PIN_FAILURES, 0)
+    private var pinLockedUntil = PinThrottle
+        .remainingAtStart(pinFailures, prefs.getLong(KEY_PIN_LOCKED_UNTIL, 0L), System.currentTimeMillis())
+        .let { if (it > 0L) SystemClock.elapsedRealtime() + it else 0L }
+
+    /** Milliseconds until the PIN can be tried again; 0 when it can be tried now. */
+    fun pinLockoutRemaining(): Long = (pinLockedUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+
+    /** False for a wrong PIN and during the wait that follows too many wrong tries. */
     fun verifyPin(pin: String): Boolean {
         val current = _lockSettings.value
-        return current.hasPin && PinLock.verify(pin, current.pinSalt!!, current.pinHash!!)
+        if (!current.hasPin || pinLockoutRemaining() > 0L) return false
+        val correct = PinLock.verify(pin, current.pinSalt!!, current.pinHash!!)
+        pinFailures = if (correct) 0 else pinFailures + 1
+        val wait = PinThrottle.lockoutMillis(pinFailures)
+        // A wrong try is written at once: it must be on record even if OtagHome is stopped right after
+        prefs.edit(commit = !correct) {
+            if (correct) remove(KEY_PIN_FAILURES) else putInt(KEY_PIN_FAILURES, pinFailures)
+            // The end of the wait as a time of day, so a restart neither skips it nor starts it again
+            if (wait > 0L) putLong(KEY_PIN_LOCKED_UNTIL, System.currentTimeMillis() + wait) else remove(KEY_PIN_LOCKED_UNTIL)
+        }
+        pinLockedUntil = if (wait > 0L) SystemClock.elapsedRealtime() + wait else 0L
+        return correct
     }
 
     fun setPin(pin: String) {
@@ -667,7 +739,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             remove(KEY_PIN_SALT)
             remove(KEY_LOCK_SETTINGS)
             remove(KEY_LOCKED_APPS)
+            remove(KEY_PIN_FAILURES)
+            remove(KEY_PIN_LOCKED_UNTIL)
         }
+        pinFailures = 0
+        pinLockedUntil = 0L
         _lockSettings.value = LockSettings()
     }
 

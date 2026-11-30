@@ -316,6 +316,7 @@
     <string name="pin_confirm_new">Onaylamak için PIN\'i tekrar girin</string>
     <string name="pin_wrong">Yanlış PIN</string>
     <string name="pin_mismatch">PIN kodları eşleşmiyor</string>
+    <string name="pin_locked_out">Çok fazla yanlış deneme. %1$d sn bekleyin.</string>
     <string name="pin_clear">Sil</string>
     <string name="pin_backspace">Geri</string>
     <string name="msg_pin_saved">PIN kaydedildi</string>

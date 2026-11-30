@@ -316,6 +316,7 @@
     <string name="pin_confirm_new">Reintroduceți PIN-ul pentru confirmare</string>
     <string name="pin_wrong">PIN incorect</string>
     <string name="pin_mismatch">PIN-urile nu se potrivesc</string>
+    <string name="pin_locked_out">Prea multe încercări greșite. Așteptați %1$d s.</string>
     <string name="pin_clear">Șterge</string>
     <string name="pin_backspace">Înapoi</string>
     <string name="msg_pin_saved">PIN salvat</string>

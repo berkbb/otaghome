@@ -76,10 +76,15 @@ internal fun Context.homeOverrideGrantCommand(): String =
     "adb shell pm grant $packageName ${Manifest.permission.WRITE_SECURE_SETTINGS}"
 
 /** Accessibility in the TV's settings, or null when the TV has none (only a stub that says so). */
-internal fun Context.accessibilityScreen(): Intent? {
-    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-    val handler = runCatching { packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName }.getOrNull()
-    return intent.takeIf { HomeOverride.isRealScreen(handler) }
+internal fun Context.accessibilityScreen(): Intent? =
+    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).takeIf(::hasRealScreenFor)
+
+/** True when a real screen, not the stub that only says no app can open it, answers [intent]. */
+internal fun Context.hasRealScreenFor(intent: Intent): Boolean {
+    val handler = runCatching {
+        packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+    }.getOrNull()
+    return HomeOverride.isRealScreen(handler)
 }
 
 /** True once OtagHome was allowed, over adb, to switch its accessibility service itself. */

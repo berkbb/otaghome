@@ -66,4 +66,42 @@ class PinLockTest {
         assertEquals(75, StorageFormat.usedPercent(4_000_000_000L, 16_000_000_000L))
         assertEquals(0, StorageFormat.usedPercent(0L, 0L))
     }
+
+    @Test
+    fun wrongTriesAreSlowedDownInGrowingSteps() {
+        (0 until PinThrottle.FREE_TRIES).forEach { assertEquals(0L, PinThrottle.lockoutMillis(it)) }
+        assertEquals(30_000L, PinThrottle.lockoutMillis(5))
+        // The tries between two waits are free again
+        assertEquals(0L, PinThrottle.lockoutMillis(6))
+        assertEquals(60_000L, PinThrottle.lockoutMillis(10))
+        assertEquals(120_000L, PinThrottle.lockoutMillis(15))
+        assertEquals(300_000L, PinThrottle.lockoutMillis(25))
+        assertEquals(300_000L, PinThrottle.lockoutMillis(5_000))
+    }
+
+    @Test
+    fun countdownRoundsUpToWholeSeconds() {
+        assertEquals(0, PinThrottle.secondsLeft(0L))
+        assertEquals(0, PinThrottle.secondsLeft(-5L))
+        assertEquals(1, PinThrottle.secondsLeft(1L))
+        assertEquals(30, PinThrottle.secondsLeft(29_001L))
+        assertEquals(30, PinThrottle.secondsLeft(30_000L))
+    }
+
+    @Test
+    fun aRestartNeitherSkipsTheWaitNorStartsItAgain() {
+        val now = 1_800_000_000_000L
+        // No wait is due at these counts
+        assertEquals(0L, PinThrottle.remainingAtStart(0, 0L, now))
+        assertEquals(0L, PinThrottle.remainingAtStart(7, now + 20_000L, now))
+        // Restarted in the middle of the wait: the rest of it
+        assertEquals(12_000L, PinThrottle.remainingAtStart(5, now + 12_000L, now))
+        // Already served before the restart: not imposed a second time
+        assertEquals(0L, PinThrottle.remainingAtStart(5, now - 1L, now))
+        assertEquals(0L, PinThrottle.remainingAtStart(25, now - 3_600_000L, now))
+        // A clock set back cannot make the wait longer than it was
+        assertEquals(30_000L, PinThrottle.remainingAtStart(5, now + 86_400_000L, now))
+        // A count without an end on record: the whole wait
+        assertEquals(30_000L, PinThrottle.remainingAtStart(5, 0L, now))
+    }
 }

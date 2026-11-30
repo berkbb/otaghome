@@ -208,4 +208,94 @@ class NowPlayingTest {
         assertEquals("p2", NowPlayingLogic.nextSessionId(ordered, "p1"))
         assertNull(NowPlayingLogic.nextSessionId(emptyList(), "p1"))
     }
+
+    @Test
+    fun changingTrackKeepsTheSessionOnTheBar() {
+        assertEquals(MediaState.BUFFERING, NowPlayingLogic.mapState(PlaybackState.STATE_SKIPPING_TO_NEXT))
+        assertEquals(MediaState.BUFFERING, NowPlayingLogic.mapState(PlaybackState.STATE_SKIPPING_TO_PREVIOUS))
+        assertEquals(MediaState.BUFFERING, NowPlayingLogic.mapState(PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM))
+        assertEquals(MediaState.PLAYING, NowPlayingLogic.mapState(PlaybackState.STATE_FAST_FORWARDING))
+        assertEquals(MediaState.PLAYING, NowPlayingLogic.mapState(PlaybackState.STATE_REWINDING))
+    }
+
+    @Test
+    fun artFingerprintIsTheSameForCopiesAndDiffersBetweenPictures() {
+        val first = { x: Int, y: Int -> x * 7 + y * 13 }
+        val copy = { x: Int, y: Int -> x * 7 + y * 13 }
+        val other = { x: Int, y: Int -> x * 7 + y * 13 + if (x == 0 && y == 0) 1 else 0 }
+        assertEquals(NowPlayingLogic.artFingerprint(300, 300, first), NowPlayingLogic.artFingerprint(300, 300, copy))
+        assertTrue(NowPlayingLogic.artFingerprint(300, 300, first) != NowPlayingLogic.artFingerprint(300, 300, other))
+        assertTrue(NowPlayingLogic.artFingerprint(300, 300, first) != NowPlayingLogic.artFingerprint(300, 200, first))
+        assertEquals(0, NowPlayingLogic.artFingerprint(0, 300, first))
+        // Samples stay inside the picture, down to a single pixel
+        NowPlayingLogic.artFingerprint(1, 1) { x, y -> if (x == 0 && y == 0) 5 else error("outside") }
+        NowPlayingLogic.artFingerprint(640, 360) { x, y -> if (x in 0..639 && y in 0..359) 1 else error("outside") }
+    }
+
+    @Test
+    fun playPauseButtonShowsOnlyWhenItCanDoWhatItsIconSays() {
+        val base = snapshot(id = "a", state = MediaState.PLAYING)
+        assertTrue(NowPlayingLogic.canToggle(base.copy(canPause = true, canPlay = false)))
+        // A cast that can only be stopped: no Pause icon that would stop it
+        assertFalse(NowPlayingLogic.canToggle(base.copy(canPause = false, canPlay = true, canStop = true)))
+        assertFalse(NowPlayingLogic.canToggle(base.copy(state = MediaState.BUFFERING, canPause = false, canPlay = false)))
+        assertTrue(NowPlayingLogic.canToggle(base.copy(state = MediaState.PAUSED, canPlay = true, canPause = false)))
+        assertFalse(NowPlayingLogic.canToggle(base.copy(state = MediaState.PAUSED, canPlay = false, canPause = true)))
+        assertFalse(NowPlayingLogic.canToggle(base.copy(state = MediaState.STOPPED, canPlay = true, canPause = true)))
+    }
+
+    @Test
+    fun positionMovesOnWithTheClockOnlyWhilePlaying() {
+        val playing = MediaPosition(positionMs = 60_000L, durationMs = 180_000L, speed = 1f, positionAtMs = 1_000L, playing = true)
+        assertEquals(60_000L, NowPlayingLogic.currentPosition(playing, 1_000L))
+        assertEquals(75_000L, NowPlayingLogic.currentPosition(playing, 16_000L))
+        // Never past the end, never moved by a clock that reads earlier than the report
+        assertEquals(180_000L, NowPlayingLogic.currentPosition(playing, 10_000_000L))
+        assertEquals(60_000L, NowPlayingLogic.currentPosition(playing, 500L))
+        assertEquals(90_000L, NowPlayingLogic.currentPosition(playing.copy(speed = 2f), 16_000L))
+        // Speed 0 while playing is a player's mistake, read as normal speed
+        assertEquals(75_000L, NowPlayingLogic.currentPosition(playing.copy(speed = 0f), 16_000L))
+        // Paused or loading, it stands still
+        assertEquals(60_000L, NowPlayingLogic.currentPosition(playing.copy(playing = false), 16_000L))
+        assertEquals(60_000L, NowPlayingLogic.currentPosition(playing.copy(positionAtMs = 0L), 16_000L))
+        // Live streams and players that tell no position get no line
+        assertNull(NowPlayingLogic.currentPosition(playing.copy(durationMs = 0L), 16_000L))
+        assertNull(NowPlayingLogic.currentPosition(playing.copy(durationMs = -1L), 16_000L))
+        assertNull(NowPlayingLogic.currentPosition(playing.copy(positionMs = -1L), 16_000L))
+    }
+
+    @Test
+    fun timesReadAsMinutesAndSecondsWithHoursWhenNeeded() {
+        assertEquals("0:00", NowPlayingLogic.formatTime(0L))
+        assertEquals("0:00", NowPlayingLogic.formatTime(-5_000L))
+        assertEquals("0:42", NowPlayingLogic.formatTime(42_999L))
+        assertEquals("3:05", NowPlayingLogic.formatTime(185_000L))
+        assertEquals("59:59", NowPlayingLogic.formatTime(3_599_000L))
+        assertEquals("1:00:00", NowPlayingLogic.formatTime(3_600_000L))
+        assertEquals("2:03:09", NowPlayingLogic.formatTime(7_389_000L))
+    }
+
+    @Test
+    fun aPositionWithoutATimeIsStampedOncePerReport() {
+        val fresh = MediaPosition(positionMs = 60_000L, durationMs = 180_000L, playing = true)
+        // A player that gives the time keeps it
+        val timed = fresh.copy(positionAtMs = 500L)
+        assertEquals(timed, NowPlayingLogic.stampPosition(timed, null, sameSession = false, nowMs = 9_000L))
+        // First reading: stamped with now
+        val first = NowPlayingLogic.stampPosition(fresh, null, sameSession = false, nowMs = 1_000L)!!
+        assertEquals(1_000L, first.positionAtMs)
+        // The same position read again 30 s later keeps its time, so the line does not jump back
+        val again = NowPlayingLogic.stampPosition(fresh, first, sameSession = true, nowMs = 31_000L)!!
+        assertEquals(1_000L, again.positionAtMs)
+        assertEquals(90_000L, NowPlayingLogic.currentPosition(again, 31_000L))
+        // A new position, or another session, is stamped afresh
+        assertEquals(31_000L, NowPlayingLogic.stampPosition(fresh.copy(positionMs = 100_000L), first, true, 31_000L)!!.positionAtMs)
+        assertEquals(31_000L, NowPlayingLogic.stampPosition(fresh, first, sameSession = false, nowMs = 31_000L)!!.positionAtMs)
+        assertNull(NowPlayingLogic.stampPosition(null, first, sameSession = true, nowMs = 31_000L))
+        // Paused at the same place and resumed five minutes later: the pause does not count as played
+        val paused = NowPlayingLogic.stampPosition(fresh.copy(playing = false), first, sameSession = true, nowMs = 40_000L)!!
+        val resumed = NowPlayingLogic.stampPosition(fresh, paused, sameSession = true, nowMs = 340_000L)!!
+        assertEquals(340_000L, resumed.positionAtMs)
+        assertEquals(60_000L, NowPlayingLogic.currentPosition(resumed, 340_000L))
+    }
 }

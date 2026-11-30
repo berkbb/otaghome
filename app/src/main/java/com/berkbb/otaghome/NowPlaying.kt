@@ -51,6 +51,22 @@ data class MediaSnapshot(
     val canStop: Boolean
 )
 
+/**
+ * How far the shown session's track is. Kept apart from [MediaSnapshot]: players report it again
+ * and again, and only the progress line needs to follow that.
+ */
+data class MediaPosition(
+    /** Where the track was at [positionAtMs], or negative when the player does not tell. */
+    val positionMs: Long,
+    /** The track's length; 0 or less for live streams and players that do not tell. */
+    val durationMs: Long,
+    /** How fast the position moves while playing (1 is normal speed). */
+    val speed: Float = 1f,
+    /** `SystemClock.elapsedRealtime()` when [positionMs] was reported. */
+    val positionAtMs: Long = 0L,
+    val playing: Boolean = false
+)
+
 /** Formatted display lines for a [MediaSnapshot]. */
 data class MediaText(val headline: String?, val subtitle: String?)
 
@@ -58,10 +74,86 @@ data class MediaText(val headline: String?, val subtitle: String?)
 object NowPlayingLogic {
 
     fun mapState(playbackState: Int?): MediaState = when (playbackState) {
-        PlaybackState.STATE_PLAYING -> MediaState.PLAYING
-        PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING -> MediaState.BUFFERING
+        PlaybackState.STATE_PLAYING,
+        PlaybackState.STATE_FAST_FORWARDING,
+        PlaybackState.STATE_REWINDING -> MediaState.PLAYING
+        // Changing track is a moment of loading, not the end of the session: counted as stopped,
+        // the session left the bar for that moment and the bar jumped to another app
+        PlaybackState.STATE_BUFFERING,
+        PlaybackState.STATE_CONNECTING,
+        PlaybackState.STATE_SKIPPING_TO_NEXT,
+        PlaybackState.STATE_SKIPPING_TO_PREVIOUS,
+        PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM -> MediaState.BUFFERING
         PlaybackState.STATE_PAUSED -> MediaState.PAUSED
         else -> MediaState.STOPPED
+    }
+
+    /**
+     * A number that tells one picture from another by a few of its pixels ([pixel] at x, y), the
+     * same for two copies of the same picture. The system hands out a new copy of the album art on
+     * every read, so the object itself cannot be the cache key.
+     */
+    fun artFingerprint(width: Int, height: Int, pixel: (Int, Int) -> Int): Int {
+        if (width <= 0 || height <= 0) return 0
+        var hash = 31 * width + height
+        for (row in 0 until ART_SAMPLES) {
+            for (column in 0 until ART_SAMPLES) {
+                val x = (width - 1) * column / (ART_SAMPLES - 1)
+                val y = (height - 1) * row / (ART_SAMPLES - 1)
+                hash = 31 * hash + pixel(x, y)
+            }
+        }
+        return hash
+    }
+
+    private const val ART_SAMPLES = 16
+
+    /**
+     * True when the Play/Pause button can do what its icon says: pause what is playing, or play
+     * what is paused. A session that can only be stopped gets the Stop button alone.
+     */
+    fun canToggle(snapshot: MediaSnapshot): Boolean = when (snapshot.state) {
+        MediaState.PLAYING, MediaState.BUFFERING -> snapshot.canPause
+        MediaState.PAUSED -> snapshot.canPlay
+        MediaState.STOPPED -> false
+    }
+
+    /**
+     * Where the track is at [nowMs] (`SystemClock.elapsedRealtime()`): the reported position moved
+     * on by the time since, while playing. Null when the player tells no position or no length.
+     */
+    fun currentPosition(position: MediaPosition, nowMs: Long): Long? {
+        if (position.durationMs <= 0L || position.positionMs < 0L) return null
+        val moving = position.playing && position.positionAtMs > 0L && nowMs > position.positionAtMs
+        // Some players report speed 0 while playing
+        val speed = if (position.speed == 0f) 1f else position.speed
+        val moved = if (moving) ((nowMs - position.positionAtMs) * speed).toLong() else 0L
+        return (position.positionMs + moved).coerceIn(0L, position.durationMs)
+    }
+
+    /**
+     * [fresh] with the time its position was reported. A player that gives none ([fresh] has
+     * `positionAtMs` 0) gets [nowMs], but only once per report: reading the same position of the
+     * same session again, still playing or still paused as before, keeps [previous]'s time, or the
+     * line would jump back to that position on every reading. Paused and resumed is a new report:
+     * the time spent paused must not count as played.
+     */
+    fun stampPosition(fresh: MediaPosition?, previous: MediaPosition?, sameSession: Boolean, nowMs: Long): MediaPosition? {
+        if (fresh == null || fresh.positionAtMs > 0L) return fresh
+        val repeated = sameSession && previous != null &&
+            previous.positionMs == fresh.positionMs && previous.durationMs == fresh.durationMs &&
+            previous.playing == fresh.playing && previous.speed == fresh.speed
+        return fresh.copy(positionAtMs = if (repeated) previous!!.positionAtMs else nowMs)
+    }
+
+    /** A time as `m:ss`, or `h:mm:ss` from an hour on. */
+    fun formatTime(millis: Long): String {
+        val total = (millis.coerceAtLeast(0L) / 1000L)
+        val hours = total / 3600L
+        val minutes = total % 3600L / 60L
+        val seconds = total % 60L
+        return if (hours > 0L) String.format(java.util.Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
+        else String.format(java.util.Locale.ROOT, "%d:%02d", minutes, seconds)
     }
 
     fun canPlay(actions: Long): Boolean =
@@ -207,13 +299,8 @@ internal fun Context.hasNotificationAccess(): Boolean {
 }
 
 /** Notification Access screen in TV settings, or null when absent or backed by Google's stub. */
-internal fun Context.notificationAccessScreen(): Intent? {
-    val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-    val handler = runCatching {
-        packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-    }.getOrNull()
-    return intent.takeIf { HomeOverride.isRealScreen(handler) }
-}
+internal fun Context.notificationAccessScreen(): Intent? =
+    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).takeIf(::hasRealScreenFor)
 
 /** Turns on Notification Access directly on API 26–27 when allowed via `WRITE_SECURE_SETTINGS`. */
 internal fun Context.turnOnNotificationAccessDirect(): Boolean {
@@ -289,7 +376,7 @@ internal class NowPlayingMonitor(context: Context) {
         val packageName: String,
         val title: String,
         val artist: String,
-        val bitmapIdentity: Int,
+        val fingerprint: Int,
         val width: Int,
         val height: Int
     )
@@ -305,6 +392,11 @@ internal class NowPlayingMonitor(context: Context) {
 
     private val _hasAccess = MutableStateFlow(appContext.hasNotificationAccess())
     val hasAccess: StateFlow<Boolean> = _hasAccess.asStateFlow()
+
+    /** Progress of the session on the bar; null when there is none or the player tells none. */
+    private val _position = MutableStateFlow<MediaPosition?>(null)
+    private var positionSessionId: String? = null
+    val position: StateFlow<MediaPosition?> = _position.asStateFlow()
 
     private var enabled = false
     private var foreground = false
@@ -416,6 +508,8 @@ internal class NowPlayingMonitor(context: Context) {
             is NowPlaying.Session -> {
                 val controls = activeController?.transportControls ?: return
                 when (current.snapshot.state) {
+                    // Without pause the bar shows no Play/Pause button (NowPlayingLogic.canToggle); the
+                    // remote's own Play/Pause key still ends up here and stops such a stream
                     MediaState.PLAYING, MediaState.BUFFERING -> {
                         if (current.snapshot.canPause) controls.pause()
                         else if (current.snapshot.canStop) controls.stop()
@@ -450,12 +544,12 @@ internal class NowPlayingMonitor(context: Context) {
 
     fun switchSession() {
         if (!enabled || !foreground || !sessionListenerRegistered) return
-        val pairs = trackedControllers.map { (controller, _) -> controller to toSnapshot(controller) }
-        val ordered = NowPlayingLogic.orderedSessions(pairs.map { it.second }, appContext.packageName, dismissedPausedIds)
+        val sessions = readSessions()
+        val ordered = NowPlayingLogic.orderedSessions(sessions.map { it.snapshot }, appContext.packageName, dismissedPausedIds)
         if (ordered.size <= 1) return
         val currentId = (_state.value as? NowPlaying.Session)?.snapshot?.id ?: preferredSessionId
         preferredSessionId = NowPlayingLogic.nextSessionId(ordered, currentId)
-        evaluateTrackedControllers()
+        evaluateTrackedControllers(sessions)
     }
 
     fun toggleMute() {
@@ -494,8 +588,13 @@ internal class NowPlayingMonitor(context: Context) {
         }
     }
 
-    fun openApp(): Boolean {
+    /**
+     * Opens the app of the session on the bar. With [expectedPackage], only when that is still the
+     * app on the bar: a PIN entered for one app must not open another that took its place meanwhile.
+     */
+    fun openApp(expectedPackage: String? = null): Boolean {
         val session = _state.value as? NowPlaying.Session ?: return false
+        if (expectedPackage != null && session.snapshot.packageName != expectedPackage) return false
         val pending = activeController?.sessionActivity
         if (pending != null && sendSessionActivity(pending)) return true
         val pm = appContext.packageManager
@@ -552,6 +651,7 @@ internal class NowPlayingMonitor(context: Context) {
             sessionListenerRegistered = false
         }
         activeController = null
+        _position.value = null
     }
 
     private fun registerAudioCallback() {
@@ -635,23 +735,31 @@ internal class NowPlayingMonitor(context: Context) {
         evaluateTrackedControllers()
     }
 
-    private fun evaluateTrackedControllers() {
-        val pairs = trackedControllers.map { (controller, _) -> controller to toSnapshot(controller) }
-        val snapshots = pairs.map { it.second }
+    /** [sessions] as just read by the caller, or read here. */
+    private fun evaluateTrackedControllers(sessions: List<TrackedSession> = readSessions()) {
+        val snapshots = sessions.map { it.snapshot }
         dismissedPausedIds = NowPlayingLogic.pruneDismissed(dismissedPausedIds, snapshots)
         val ordered = NowPlayingLogic.orderedSessions(snapshots, appContext.packageName, dismissedPausedIds)
         val selection = NowPlayingLogic.pickSelectedSession(ordered, preferredSessionId)
         if (selection == null) {
             preferredSessionId = null
             activeController = null
+            _position.value = null
             _state.value = null
             return
         }
         val (picked, index) = selection
         preferredSessionId = picked.id
-        val controller = pairs.firstOrNull { it.second.id == picked.id }?.first
-        activeController = controller
-        val metadata = runCatching { controller?.metadata }.getOrNull()
+        val session = sessions.firstOrNull { it.snapshot.id == picked.id }
+        activeController = session?.controller
+        _position.value = NowPlayingLogic.stampPosition(
+            fresh = session?.position,
+            previous = _position.value,
+            sameSession = positionSessionId == picked.id,
+            nowMs = SystemClock.elapsedRealtime()
+        )
+        positionSessionId = picked.id
+        val metadata = session?.metadata
         val display = NowPlayingLogic.formatDisplay(picked.title, picked.artist, picked.appLabel)
         val artwork = extractArtwork(picked, metadata)
         _state.value = NowPlaying.Session(
@@ -665,10 +773,37 @@ internal class NowPlayingMonitor(context: Context) {
         )
     }
 
-    private fun toSnapshot(controller: MediaController): MediaSnapshot {
-        val pkg = controller.packageName
-        val playback = runCatching { controller.playbackState }.getOrNull()
+    /** One tracked session as read now; its metadata is read once and shared with the artwork. */
+    private class TrackedSession(
+        val controller: MediaController,
+        val snapshot: MediaSnapshot,
+        val metadata: MediaMetadata?,
+        val position: MediaPosition?
+    )
+
+    private fun readSessions(): List<TrackedSession> = trackedControllers.map { (controller, _) ->
         val metadata = runCatching { controller.metadata }.getOrNull()
+        val playback = runCatching { controller.playbackState }.getOrNull()
+        TrackedSession(controller, toSnapshot(controller, metadata, playback), metadata, toPosition(metadata, playback))
+    }
+
+    private fun toPosition(metadata: MediaMetadata?, playback: PlaybackState?): MediaPosition? {
+        val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        val position = playback?.position ?: -1L
+        if (duration <= 0L || position < 0L) return null
+        return MediaPosition(
+            positionMs = position,
+            durationMs = duration,
+            speed = playback?.playbackSpeed ?: 1f,
+            // 0 when the player gives no time for its position; NowPlayingLogic.stampPosition fills it
+            positionAtMs = playback?.lastPositionUpdateTime?.coerceAtLeast(0L) ?: 0L,
+            // Plain playing only: winding forward or back, the position is the player's to tell
+            playing = playback?.state == PlaybackState.STATE_PLAYING
+        )
+    }
+
+    private fun toSnapshot(controller: MediaController, metadata: MediaMetadata?, playback: PlaybackState?): MediaSnapshot {
+        val pkg = controller.packageName
         val actions = playback?.actions ?: 0L
         val title = metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
             ?.takeIf { it.isNotBlank() }
@@ -712,7 +847,13 @@ internal class NowPlayingMonitor(context: Context) {
             packageName = snapshot.packageName,
             title = snapshot.title,
             artist = snapshot.artist,
-            bitmapIdentity = if (raw != null) System.identityHashCode(raw) else 0,
+            // Every read hands out a new copy of the same picture, so the pixels identify it, not the
+            // object. A hardware bitmap gives no pixels: there the object is the key again, which
+            // renders more often than needed but never keeps an old picture.
+            fingerprint = raw?.let { bitmap ->
+                runCatching { NowPlayingLogic.artFingerprint(bitmap.width, bitmap.height, bitmap::getPixel) }
+                    .getOrElse { System.identityHashCode(bitmap) }
+            } ?: 0,
             width = raw?.width ?: 0,
             height = raw?.height ?: 0
         )

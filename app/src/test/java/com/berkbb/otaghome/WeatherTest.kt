@@ -118,4 +118,20 @@ class WeatherTest {
         val legacy = WeatherStore.decodeWeather("12.0|3|1|Ankara|99")!!
         assertTrue(legacy.daily.isEmpty())
     }
+
+    @Test
+    fun aDayWithAMissingValueDoesNotCostTheCurrentWeather() {
+        val json = """{
+            "current":{"temperature_2m":15.2,"weather_code":1,"is_day":1},
+            "daily":{
+                "time":["2026-11-20","2026-11-21","2026-11-22"],
+                "weather_code":[0,null,61],
+                "temperature_2m_min":[4.1,2.0,null],
+                "temperature_2m_max":[17.4,9.0,8.2]
+            }
+        }"""
+        val parsed = WeatherParser.forecast(json, "Ankara", 100L)!!
+        assertEquals(15.2, parsed.temperature, 0.0)
+        assertEquals(listOf("2026-11-20"), parsed.daily.map { it.dateIso })
+    }
 }

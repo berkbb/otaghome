@@ -99,11 +99,25 @@ enum class StartTab(@param:StringRes val labelRes: Int) {
 object Backup {
     private const val FORMAT = "otaghome-backup"
     private const val VERSION = 1
-    private val SKIPPED_KEYS = setOf(
-        "weather_cache", "last_launched", "bg_rotation_day",
-        "custom_art", "pin_hash", "pin_salt", "lock_settings", "locked_apps",
-        "update_last_checked", "update_last_notified"
+    /** The PIN lock belongs to this TV: it is in no backup, and restoring one leaves it as it is. */
+    const val KEY_PIN_HASH = "pin_hash"
+    const val KEY_PIN_SALT = "pin_salt"
+    const val KEY_LOCK_SETTINGS = "lock_settings"
+    const val KEY_LOCKED_APPS = "locked_apps"
+    const val KEY_PIN_FAILURES = "pin_failures"
+    const val KEY_PIN_LOCKED_UNTIL = "pin_locked_until"
+    /** Every preference of the PIN lock; the ViewModel reads and writes them by these same names. */
+    private val LOCK_KEYS = setOf(
+        KEY_PIN_HASH, KEY_PIN_SALT, KEY_LOCK_SETTINGS, KEY_LOCKED_APPS, KEY_PIN_FAILURES, KEY_PIN_LOCKED_UNTIL
     )
+    private val SKIPPED_KEYS = LOCK_KEYS + setOf(
+        "weather_cache", "last_launched", "bg_rotation_day",
+        "custom_art", "update_last_checked", "update_last_notified"
+    )
+
+    /** The PIN lock's own entries in [prefs], to put back after a backup replaced everything else. */
+    fun lockEntries(prefs: Map<String, *>): Map<String, Any> =
+        prefs.mapNotNull { (key, value) -> if (key in LOCK_KEYS && value != null) key to value else null }.toMap()
 
     fun encode(prefs: Map<String, *>): String {
         val values = JSONObject()
@@ -167,13 +181,8 @@ object RemoteNavigation {
 }
 
 /** True when this TV has a real SAF document picker (not Google's stub). */
-internal fun Context.hasDocumentPicker(action: String, mimeType: String): Boolean {
-    val intent = Intent(action).addCategory(Intent.CATEGORY_OPENABLE).setType(mimeType)
-    val handler = runCatching {
-        packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-    }.getOrNull()
-    return HomeOverride.isRealScreen(handler)
-}
+internal fun Context.hasDocumentPicker(action: String, mimeType: String): Boolean =
+    hasRealScreenFor(Intent(action).addCategory(Intent.CATEGORY_OPENABLE).setType(mimeType))
 
 /** Local backup location for TVs without a SAF document picker. */
 internal fun Context.localBackupFile(): File =

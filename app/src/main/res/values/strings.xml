@@ -316,6 +316,7 @@
     <string name="pin_confirm_new">Re-enter PIN to confirm</string>
     <string name="pin_wrong">Incorrect PIN</string>
     <string name="pin_mismatch">PINs do not match</string>
+    <string name="pin_locked_out">Too many wrong tries. Wait %1$d s.</string>
     <string name="pin_clear">Clear</string>
     <string name="pin_backspace">Back</string>
     <string name="msg_pin_saved">PIN saved</string>

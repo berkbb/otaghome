@@ -98,4 +98,23 @@ class ReleaseParserTest {
         assertEquals(false, UpdateSchedule.shouldNotify("1.1.0", "1.1.0"))
         assertTrue(UpdateSchedule.shouldNotify("1.2.0", "1.1.0"))
     }
+
+    @Test
+    fun aCheckWithoutAnAnswerIsTriedAgain() {
+        assertTrue(UpdateSchedule.countsAsChecked(UpdateStatus.UpToDate("1.1.0")))
+        assertTrue(UpdateSchedule.countsAsChecked(UpdateStatus.Available("1.2.0", "1.1.0", null)))
+        assertTrue(UpdateSchedule.countsAsChecked(UpdateStatus.Unavailable))
+        assertEquals(false, UpdateSchedule.countsAsChecked(UpdateStatus.Failed))
+        assertEquals(false, UpdateSchedule.countsAsChecked(UpdateStatus.Checking))
+        assertEquals(false, UpdateSchedule.countsAsChecked(UpdateStatus.Idle))
+    }
+
+    @Test
+    fun aFailedCheckWaitsBeforeTheNextTry() {
+        assertTrue(UpdateSchedule.mayRetry(0L, 5_000L))
+        assertEquals(false, UpdateSchedule.mayRetry(5_000L, 5_000L + UpdateSchedule.RETRY_MILLIS - 1L))
+        assertTrue(UpdateSchedule.mayRetry(5_000L, 5_000L + UpdateSchedule.RETRY_MILLIS))
+        // A clock that reads earlier than the failure (it restarted) does not block the check
+        assertTrue(UpdateSchedule.mayRetry(5_000L, 1_000L))
+    }
 }

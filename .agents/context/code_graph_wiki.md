@@ -28,7 +28,7 @@ Also: `Display.kt` (`HomeTab`, `CardOpacity`, clock format, card size, start tab
 Pure, unit-tested logic: `AppCatalog`, `BackgroundSpec`, `PresetRotator`, `DeviceImageCatalog`,
 `Backup`, `ClockFormat`, `CardSize`, `CardOpacity`, `StartTab`, `RemoteNavigation`,
 `ReleaseParser`, `UpdateCheckInterval`, `UpdateSchedule`, `HomeOverride`, `NowPlayingLogic`,
-`MediaAccess`, `PinLock`, `LockSettings`, `StorageFormat`, `TempUnit`, `ThemeMode`/`Palette`/
+`MediaAccess`, `PinLock`, `PinThrottle`, `LockSettings`, `StorageFormat`, `TempUnit`, `ThemeMode`/`Palette`/
 `ColorRole`, `BackdropColors`, `ArtColor`, `ColorMath`, `HexColor`, `Weather*`, `NoticeTimer`,
 `UpTargets`, `RoomyBringIntoView`, `NetworkStatus`.
 
