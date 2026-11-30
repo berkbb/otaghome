@@ -23,7 +23,7 @@ Material 3 shapes.
 - Top bar: clickable clock with weekday, date and weather (opening an icon-only 5-day forecast dialog), the tabs in the centre, and configurable buttons for search (keyboard), voice search, inputs (HDMI, tuner), network and settings.
 - Up from the first row goes to the control right above the card.
 - Media controls: a docked bar at the bottom while another app plays audio in the background
-  (song info with bounded marquee, artwork, open app, switch player, mute and playback buttons
+  (song info with bounded marquee, artwork, progress, open app, switch player, mute and playback buttons
   with Notification access; basic Play/Pause/Mute/Stop controls without it).
 - Messages slide up from the bottom with an icon, a close button and a countdown.
 - A full-screen progress ring covers the screen while it is rebuilt or redrawn.
@@ -77,7 +77,7 @@ SHA-256 hash locally and is excluded from backups.
 Download `otaghome-v<version>-universal-release.apk` and install it with a file manager, or:
 
 ```sh
-adb install -r otaghome-v1.1.0-universal-release.apk
+adb install -r otaghome-v1.2.0-universal-release.apk
 ```
 
 ### Make it the home screen

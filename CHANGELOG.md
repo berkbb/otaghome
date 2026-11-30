@@ -6,6 +6,42 @@ All notable changes to OtagHome are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-30
+
+### Added
+- **Progress in the Now Playing bar:** a thin line with the time played and the track's length
+  appears under the song when the player tells both (music apps, AirPlay and cast receivers that
+  publish a media session). Live streams have none. It shows progress only; it does not seek.
+
+### Security
+- **PIN lock holes closed:** Reset all settings and Restore ask for the PIN when one is set,
+  restoring a backup keeps the PIN and the locked apps instead of removing them, and a locked app opened from the Now
+  Playing bar asks for the PIN as its card does.
+- **Wrong PIN tries are slowed down:** after 5 wrong tries in a row the PIN cannot be tried for 30
+  seconds, then twice as long after each further 5, up to 5 minutes. A restart neither skips the
+  wait nor starts it again.
+
+### Fixed
+- **A picture of your own is no longer replaced:** Auto-change picture rotates only pictures in
+  OtagHome's own folder. A picture picked from the TV or a file picker stayed in place before only
+  until the next rotation, which swapped it and deleted its copy.
+- **"Every time OtagHome opens" means a launch:** restoring a backup, resetting or any other
+  recreation of the screen no longer moves the background to the next picture.
+- **Update check after a start without network:** a check that got no answer is not counted, so
+  it is tried again when the network comes up, or the next time the home screen opens at least
+  15 minutes later, instead of waiting a day or a week.
+- **Now Playing bar while changing track:** the bar no longer flickers, or jumps to another app's
+  session, while a player skips to the next or previous track.
+- **Play/Pause does what its icon says:** the button shows only when the player can pause what is
+  playing or play what is paused. A session that can only be stopped keeps the Stop button alone,
+  instead of a Pause icon that stopped it.
+- **Weather with an incomplete forecast:** a day with a missing value is left out of the 5-day
+  forecast instead of losing the current temperature too.
+
+### Changed
+- **Lighter Now Playing updates:** the album art is rendered again only when the picture changes,
+  and each update reads a session's metadata once.
+
 ## [1.1.0] - 2026-11-20
 
 ### Added
