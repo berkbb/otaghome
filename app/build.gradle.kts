@@ -68,6 +68,10 @@ android {
             signingConfig = if (releaseStoreFile != null) {
                 signingConfigs.getByName("release")
             } else {
+                // package.sh makes releases: there the fallback is an error unless a test build was asked for
+                if (System.getenv("OTAGHOME_PACKAGING") == "1" && System.getenv("OTAGHOME_ALLOW_TEST_SIGNING") != "1") {
+                    throw GradleException("OtagHome: no release keystore; package.sh does not sign a release with the debug key (OTAGHOME_ALLOW_TEST_SIGNING=1 for a local test build).")
+                }
                 // Same fallback as the other TV apps; debug-signed APKs cannot update installed TVs
                 logger.warn("OtagHome: no release keystore (keystore.properties, OTAGHOME_KEYSTORE_FILE or ~/.signing/babadogan-tv-release.p12); signing release with the debug key.")
                 signingConfigs.getByName("debug")
