@@ -16,7 +16,7 @@ colours (`ColorPickerDialog` with 2D spectrum box, HSV/RGB sliders and hex field
 About (`AboutWindow` with TV storage summary).
 
 Also: `Display.kt` (`HomeTab`, `CardOpacity`, clock format, card size, start tab, `RemoteNavigation`,
-`Backup`), `PinLock.kt` (`LockSettings`, `PinLock`, `PinDialog`, `ConfirmDialog`), `DeviceImages.kt`
+`Backup`, `TypeSafePrefs`), `PinLock.kt` (`LockSettings`, `PinLock`, `PinDialog`, `ConfirmDialog`), `DeviceImages.kt`
 (`DeviceImageCatalog`, storage/app-folder scanning, scaled bitmap decode and picker/cover import),
 `SelfUpdate.kt` (update check/schedule and install, `InstallResultReceiver`,
 `SelfUpdateRestartReceiver`), `Busy.kt` (`BusyOverlay`, `LocalBusy`), `HomeOverride.kt`

@@ -59,3 +59,10 @@
   focus with `onFocusChanged`. Check what a control does, not only how it looks.
 - **Not recording a failure is not a retry policy**: leaving a failed update check unrecorded made
   every return to the home screen ask GitHub again. A failure waits `UpdateSchedule.RETRY_MILLIS`.
+- **A restored value is read back by type**: `SharedPreferences` throws `ClassCastException` when a
+  key holds another type than the one asked for, and the launcher reads its settings in `onCreate`.
+  A backup is outside data: `Backup.decode` checks every entry against `Backup.TYPES`, and the
+  preferences are wrapped in `TypeSafePrefs`. Add a new travelling setting to `TYPES`
+  (`DisplayTest` lists them).
+- **One way into Settings**: the weather question opened the panel by setting `showSettings`
+  itself and skipped the PIN. Open Settings only through `openSettingsGuarded`.

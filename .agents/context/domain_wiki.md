@@ -35,7 +35,9 @@
   be hidden in Settings → Display → Top bar buttons. `Menu` outside an app card opens Settings.
 - **PIN lock & reset**: optional 4-digit salted-SHA256 PIN lock (`PinLock`) can protect Settings
   (plus Hide/App Info/Uninstall) and individual apps. Storage capacity (`StatFs`) appears in About;
-  Settings → Backup offers a confirmed "Reset all settings" option.
+  Settings → Backup offers a confirmed "Reset all settings" option. Every way into Settings goes
+  through `openSettingsGuarded`; locked Settings left open ask for the PIN again once OtagHome has
+  left the screen (`settingsRelock`).
 - **Updates & auto-check**: manual check and verified install in About, plus optional scheduled
   background check (`UpdateCheckInterval`: Off by default, Daily, Weekly) posting one footer
   notice per new version.
@@ -45,7 +47,10 @@
   short pulse after changes that redraw it (`LocalBusy`).
 - **Backup**: every preference as JSON (`Backup`), minus the weather cache, chosen TV images,
   custom covers, PIN secrets, update-check timestamps and device-local timestamps; restoring
-  recreates the activity. Falls back to app storage when the TV has no document picker.
+  recreates the activity. Falls back to app storage when the TV has no document picker. Restore
+  takes only the settings named in `Backup.TYPES`, each with its own type: a new setting that
+  should travel in a backup is added there. Preferences are read through `TypeSafePrefs`, so a
+  value of the wrong type gives the default.
 - **Home override**: for TVs whose own home screen always wins the Home button. An optional
   accessibility service (Settings → Display, off by default; its state is the service's own, not
   a preference, so it is not backed up) opens OtagHome when the TV's own home activity comes up.
