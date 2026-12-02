@@ -77,7 +77,7 @@ SHA-256 hash locally and is excluded from backups.
 Download `otaghome-v<version>-universal-release.apk` and install it with a file manager, or:
 
 ```sh
-adb install -r otaghome-v1.3.0-universal-release.apk
+adb install -r otaghome-v1.3.1-universal-release.apk
 ```
 
 ### Make it the home screen

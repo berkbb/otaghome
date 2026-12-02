@@ -4,7 +4,7 @@ All notable changes to OtagHome are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.3.1] - 2026-12-02
 
 ### Security
 - **"Pick a city" asks for the PIN:** with Settings locked, the weather question's "pick a city"

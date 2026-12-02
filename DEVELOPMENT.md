@@ -40,7 +40,7 @@ anyway, with a warning.
 
 ```sh
 adb connect <tv-ip>:5555
-adb install -r app/build/outputs/apk/release/otaghome-v1.3.0-universal-release.apk
+adb install -r app/build/outputs/apk/release/otaghome-v1.3.1-universal-release.apk
 adb shell am start -n com.berkbb.otaghome/.MainActivity
 adb exec-out screencap -p > screen.png
 ```
