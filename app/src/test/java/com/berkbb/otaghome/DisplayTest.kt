@@ -65,9 +65,11 @@ class DisplayTest {
         assertEquals(
             prefs - "weather_cache" - "background" - "last_launched" - "bg_rotation_day" -
                 "custom_art" - "pin_hash" - "pin_salt" - "lock_settings" - "locked_apps" -
-                "update_last_checked" - "update_last_notified",
+                "update_last_checked" - "update_last_notified" - "big" - "ratio",
             restored
         )
+        // A name OtagHome does not know is in the file but is not restored
+        assertTrue(Backup.encode(prefs).contains("\"big\""))
         // A ready-made picture travels fine
         assertEquals("preset|OCEAN", Backup.decode(Backup.encode(mapOf("background" to "preset|OCEAN")))!!["background"])
     }
@@ -123,5 +125,31 @@ class DisplayTest {
         assertEquals(mapOf<String, Any>("card_size" to "LARGE"), Backup.decode(Backup.encode(prefs)))
         val forged = """{"format":"otaghome-backup","version":1,"prefs":{"pin_failures":{"t":"i","v":0},"locked_apps":{"t":"s","v":""}}}"""
         assertTrue(Backup.decode(forged)!!.isEmpty())
+    }
+
+    @Test
+    fun aBackupValueOfTheWrongTypeIsLeftOut() {
+        fun backup(entries: String) = """{"format":"otaghome-backup","version":1,"prefs":{$entries}}"""
+        // A text setting given as a switch, a switch as text, a number as text: reading any of
+        // them back as what it should be would stop OtagHome on every start
+        val wrong = backup(
+            """"favorites":{"t":"b","v":true},"show_names":{"t":"s","v":"yes"},"notice_seconds":{"t":"s","v":"8"},""" +
+                """"weather_interval":{"t":"l","v":30},"accent":{"t":"i","v":255},"theme_mode":{"t":"f","v":1.5},""" +
+                """"card_size":{"t":"s","v":"LARGE"}"""
+        )
+        assertEquals(mapOf<String, Any>("card_size" to "LARGE"), Backup.decode(wrong))
+        // Every setting that travels is known by its type, the colours of both themes among them
+        val settings = mapOf<String, Any>(
+            "favorites" to "com.a", "app_order" to "com.a", "system_apps" to "ALL", "favorites_sort" to "NAME",
+            "apps_sort" to "NAME", "weather_enabled" to true, "weather_place" to "Ankara|39.9|32.8|Ankara",
+            "weather_ip_consent" to false, "weather_interval" to 30, "weather_unit" to "CELSIUS",
+            "hidden_apps" to "com.b", "clock_format" to "H24", "card_size" to "SMALL", "show_names" to false,
+            "start_tab" to "LAST", "last_tab" to "ALL_APPS", "media_controls" to false, "card_opacity" to "GLASS",
+            "number_shortcuts" to false, "show_search" to false, "show_voice_search" to false, "show_inputs" to false,
+            "show_network" to false, "auto_update_interval" to "DAILY", "custom_labels" to "com.a\tA",
+            "categories" to "[]", "theme_mode" to "DARK", "background" to "solid|#FF000000", "bg_rotation" to "DAILY",
+            "notice_seconds" to 8, "veil" to "LIGHT"
+        ) + ColorRole.entries.flatMap { listOf(it.prefKey(true), it.prefKey(false)) }.associateWith { "#FF112233" }
+        assertEquals(settings, Backup.decode(Backup.encode(settings)))
     }
 }

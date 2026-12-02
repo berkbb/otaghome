@@ -299,7 +299,9 @@ object InstallFailures {
  */
 class InstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (!SelfUpdateRestartReceiver.keepsRestart(status)) SelfUpdateRestartReceiver.clearPending(context)
+        when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION ->
                 IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)?.let {
                     context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -315,6 +317,17 @@ class SelfUpdateRestartReceiver : BroadcastReceiver() {
     companion object {
         const val PREFS = "self_update"
         const val KEY_PENDING = "restart_after_update"
+
+        /**
+         * False once the installer reports anything but success or the confirmation it still waits
+         * for: a failed or cancelled install must not reopen OtagHome after some later update.
+         */
+        fun keepsRestart(installStatus: Int): Boolean =
+            installStatus == PackageInstaller.STATUS_SUCCESS || installStatus == PackageInstaller.STATUS_PENDING_USER_ACTION
+
+        fun clearPending(context: Context) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_PENDING).apply()
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {

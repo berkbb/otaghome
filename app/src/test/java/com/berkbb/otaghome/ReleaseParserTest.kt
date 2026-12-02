@@ -117,4 +117,20 @@ class ReleaseParserTest {
         // A clock that reads earlier than the failure (it restarted) does not block the check
         assertTrue(UpdateSchedule.mayRetry(5_000L, 1_000L))
     }
+
+    @Test
+    fun onlyAnInstallStillUnderWayKeepsTheRestartAfterUpdate() {
+        assertTrue(SelfUpdateRestartReceiver.keepsRestart(android.content.pm.PackageInstaller.STATUS_SUCCESS))
+        assertTrue(SelfUpdateRestartReceiver.keepsRestart(android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION))
+        // Failed, cancelled on the TV's confirmation, blocked, no room…
+        listOf(
+            android.content.pm.PackageInstaller.STATUS_FAILURE,
+            android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED,
+            android.content.pm.PackageInstaller.STATUS_FAILURE_BLOCKED,
+            android.content.pm.PackageInstaller.STATUS_FAILURE_CONFLICT,
+            android.content.pm.PackageInstaller.STATUS_FAILURE_INCOMPATIBLE,
+            android.content.pm.PackageInstaller.STATUS_FAILURE_INVALID,
+            android.content.pm.PackageInstaller.STATUS_FAILURE_STORAGE
+        ).forEach { assertEquals(false, SelfUpdateRestartReceiver.keepsRestart(it)) }
+    }
 }

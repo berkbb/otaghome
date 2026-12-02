@@ -4,6 +4,7 @@ import android.app.SearchManager
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -81,7 +82,7 @@ class MainActivity : ComponentActivity() {
         private const val KEY_VEIL = "veil"
     }
 
-    private val prefs by lazy { getSharedPreferences(LauncherViewModel.PREFS_NAME, Context.MODE_PRIVATE) }
+    private val prefs: SharedPreferences by lazy { TypeSafePrefs(getSharedPreferences(LauncherViewModel.PREFS_NAME, Context.MODE_PRIVATE)) }
 
     /** Started as the Home app, by the system or by the Home override (HomeOverrideService). */
     private var openedAsHome by mutableStateOf(false)
@@ -509,6 +510,19 @@ fun LauncherScreen(
             showSettings = true
         }
         if (lockSettings.isSettingsLocked()) pendingPinAction = settingsPinTitle to openPanel else openPanel()
+    }
+    // Settings left open and unlocked must not be there for whoever uses the TV next: once
+    // OtagHome leaves the screen (standby, another app), locked settings ask for the PIN again.
+    // The panel stays as it is underneath, so a file picker it opened still gets its answer.
+    var settingsRelock by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && showSettings && viewModel.lockSettings.value.isSettingsLocked()) {
+                settingsRelock = true
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val launchDirect: (AppEntry) -> Unit = { entry ->
         if (!viewModel.launch(entry)) notify(Notice(context.getString(R.string.msg_launch_failed, entry.label), R.drawable.ic_error))
@@ -1015,8 +1029,8 @@ fun LauncherScreen(
                 onAllow = { viewModel.setIpConsent(true) },
                 onPickCity = {
                     viewModel.setIpConsent(false)
-                    settingsOnWeather = true
-                    showSettings = true
+                    // Locked settings ask for the PIN on this way in as on every other
+                    openSettingsGuarded(true)
                 },
                 onDeny = {
                     viewModel.setIpConsent(false)
@@ -1068,13 +1082,28 @@ fun LauncherScreen(
                 onBackupRestored = onBackupRestored,
                 onResetAll = {
                     showSettings = false
+                    settingsRelock = false
                     onResetAll()
                 },
                 onClose = {
                     showSettings = false
                     settingsOnWeather = false
+                    settingsRelock = false
                 }
             )
+            if (settingsRelock) {
+                // PinDialog calls onDismiss and then, for the right PIN, onSuccess: Back or Cancel
+                // closes Settings, the right PIN leaves the panel open where it was
+                VerifyPinDialog(
+                    viewModel = viewModel,
+                    title = settingsPinTitle,
+                    onSuccess = { showSettings = true },
+                    onDismiss = {
+                        settingsRelock = false
+                        showSettings = false
+                    }
+                )
+            }
         }
     }
 }

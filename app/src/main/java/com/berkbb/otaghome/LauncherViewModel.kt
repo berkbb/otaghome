@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
@@ -118,7 +119,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         internal const val ICON_PX = 192
     }
 
-    private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = TypeSafePrefs(application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
     private fun readUiPrefs(base: LauncherUiState) = base.copy(
         favorites = AppCatalog.decodePackages(prefs.getString(KEY_FAVORITES, null)),
         appOrder = AppCatalog.decodePackages(prefs.getString(KEY_APP_ORDER, null)),
@@ -432,6 +433,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _autoUpdateNotice = MutableStateFlow<String?>(null)
     val autoUpdateNotice: StateFlow<String?> = _autoUpdateNotice.asStateFlow()
     private var autoCheckJob: Job? = null
+    /** The download and hand-over to the installer started by [installUpdate], while it runs. */
+    private var installJob: Job? = null
     /** `SystemClock.elapsedRealtime()` of the last automatic check that got no answer; 0 when none. */
     private var lastFailedAutoCheck = 0L
 
@@ -478,7 +481,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun checkForUpdates() {
         if (_update.value == UpdateStatus.Checking) return
         _update.value = UpdateStatus.Checking
-        _updateInstall.value = UpdateInstall.Idle
+        // A download under way keeps its state: showing it as idle would let it be started a second time
+        if (installJob?.isActive != true) _updateInstall.value = UpdateInstall.Idle
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { SelfUpdate.check(BuildConfig.VERSION_NAME) }
             rememberUpdateCheck(result)
@@ -531,7 +535,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      */
     fun installUpdate() {
         val apk = (_update.value as? UpdateStatus.Available)?.apk ?: return
-        if (_updateInstall.value is UpdateInstall.Downloading) return
+        if (_updateInstall.value is UpdateInstall.Downloading || installJob?.isActive == true) return
         val app = getApplication<Application>()
         if (!app.packageManager.canRequestPackageInstalls()) {
             _updateInstall.value = UpdateInstall.Failed(R.string.update_permission)
@@ -543,7 +547,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
             return
         }
-        viewModelScope.launch {
+        installJob = viewModelScope.launch {
             _updateInstall.value = UpdateInstall.Downloading(0)
             val target = java.io.File(app.cacheDir, "otaghome-${apk.tag}.apk")
             val downloaded = withContext(Dispatchers.IO) {
@@ -557,6 +561,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             app.getSharedPreferences(SelfUpdateRestartReceiver.PREFS, Context.MODE_PRIVATE)
                 .edit { putBoolean(SelfUpdateRestartReceiver.KEY_PENDING, true) }
             val started = withContext(Dispatchers.IO) { SelfUpdate.install(app, target) }
+            if (!started) SelfUpdateRestartReceiver.clearPending(app)
             _updateInstall.value = if (started) UpdateInstall.WaitingForConfirmation else UpdateInstall.Failed(R.string.update_install_failed)
         }
     }

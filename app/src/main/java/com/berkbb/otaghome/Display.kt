@@ -2,6 +2,7 @@ package com.berkbb.otaghome
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Environment
 import androidx.annotation.StringRes
@@ -115,6 +116,21 @@ object Backup {
         "custom_art", "update_last_checked", "update_last_notified"
     )
 
+    /**
+     * The type each setting is stored as ("s" text, "b" switch, "i" number). A backup entry of
+     * another type, or of a name not listed here, is not restored: reading it back as the type
+     * the setting has would stop OtagHome on every start.
+     */
+    private val TYPES: Map<String, String> = mapOf(
+        "favorites" to "s", "app_order" to "s", "system_apps" to "s", "favorites_sort" to "s", "apps_sort" to "s",
+        "weather_enabled" to "b", "weather_place" to "s", "weather_ip_consent" to "b", "weather_interval" to "i",
+        "weather_unit" to "s", "hidden_apps" to "s", "clock_format" to "s", "card_size" to "s", "show_names" to "b",
+        "start_tab" to "s", "last_tab" to "s", "media_controls" to "b", "card_opacity" to "s",
+        "number_shortcuts" to "b", "show_search" to "b", "show_voice_search" to "b", "show_inputs" to "b",
+        "show_network" to "b", "auto_update_interval" to "s", "custom_labels" to "s", "categories" to "s",
+        "theme_mode" to "s", "background" to "s", "bg_rotation" to "s", "notice_seconds" to "i", "veil" to "s"
+    ) + ColorRole.entries.flatMap { listOf(it.prefKey(true), it.prefKey(false)) }.associateWith { "s" }
+
     /** The PIN lock's own entries in [prefs], to put back after a backup replaced everything else. */
     fun lockEntries(prefs: Map<String, *>): Map<String, Any> =
         prefs.mapNotNull { (key, value) -> if (key in LOCK_KEYS && value != null) key to value else null }.toMap()
@@ -143,7 +159,9 @@ object Backup {
         val values = root.getJSONObject("prefs")
         values.keys().asSequence().mapNotNull { key ->
             val entry = values.getJSONObject(key)
-            val value: Any = when (entry.getString("t")) {
+            val type = entry.getString("t")
+            if (TYPES[key] != type) return@mapNotNull null
+            val value: Any = when (type) {
                 "s" -> entry.getString("v")
                 "i" -> entry.getInt("v")
                 "l" -> entry.getLong("v")
@@ -158,6 +176,24 @@ object Backup {
     /** A picture chosen on this TV cannot be opened on another one. */
     private fun portable(key: String, value: Any?): Boolean =
         !(key == "background" && value is String && value.startsWith("image|"))
+}
+
+/**
+ * The preferences, read so that a value stored as another type than the one asked for gives the
+ * default instead of a ClassCastException. OtagHome is the Home app: a setting that cannot be
+ * read (from a backup restored by an older version) must not stop it on every start.
+ */
+internal class TypeSafePrefs(private val prefs: SharedPreferences) : SharedPreferences by prefs {
+    private inline fun <T> read(default: T, get: () -> T): T =
+        try { get() } catch (_: ClassCastException) { default }
+
+    override fun getString(key: String?, defValue: String?): String? = read(defValue) { prefs.getString(key, defValue) }
+    override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+        read(defValues) { prefs.getStringSet(key, defValues) }
+    override fun getInt(key: String?, defValue: Int): Int = read(defValue) { prefs.getInt(key, defValue) }
+    override fun getLong(key: String?, defValue: Long): Long = read(defValue) { prefs.getLong(key, defValue) }
+    override fun getFloat(key: String?, defValue: Float): Float = read(defValue) { prefs.getFloat(key, defValue) }
+    override fun getBoolean(key: String?, defValue: Boolean): Boolean = read(defValue) { prefs.getBoolean(key, defValue) }
 }
 
 /** Remote paging, digit-shortcut and tab-cycling helpers. */
