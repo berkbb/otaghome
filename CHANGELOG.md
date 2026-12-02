@@ -6,6 +6,32 @@ All notable changes to OtagHome are listed here. The format follows
 
 ## [Unreleased]
 
+### Security
+- **"Pick a city" asks for the PIN:** with Settings locked, the weather question's "pick a city"
+  opened the weather settings, and from there all of Settings, without the PIN. It asks for it
+  now, as every other way into Settings does.
+- **Settings left open lock again:** when Settings are locked and OtagHome leaves the screen while
+  they are open (standby, another app, a file picker), they ask for the PIN again on return. The
+  right PIN leaves the panel where it was; Back closes it.
+
+### Fixed
+- **A damaged backup can no longer stop the home screen:** a backup file whose value had the
+  wrong type (text where a switch belongs) was restored as it was and stopped OtagHome on every
+  start. Restore now takes only settings it knows, each with its own type, and a setting already
+  stored wrongly reads as its default instead of stopping the launcher.
+- **No restart after an update that did not happen:** a failed or cancelled update install no
+  longer leaves the "reopen OtagHome after the update" mark behind for some later update.
+- **One download at a time:** pressing "Check for updates" while an update was downloading could
+  let the download be started a second time over the first.
+
+### Changed
+- **`package.sh` refuses a wrong signing key:** a certificate that does not match
+  `release-cert.sha256`, a missing `apksigner`, a missing fingerprint file or no release keystore
+  now stops the script with an error and leaves nothing in `dist/`, instead of a warning (or a
+  silent stop) after the package was made. `OTAGHOME_ALLOW_TEST_SIGNING=1 ./package.sh` makes a
+  local test build anyway. The debug-key warning is no longer printed while the shared keystore
+  is in use.
+
 ## [1.3.0] - 2026-11-30
 
 ### Added

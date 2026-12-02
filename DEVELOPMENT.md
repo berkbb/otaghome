@@ -25,11 +25,16 @@ tag. Only the release variant exists. The release is signed with the first of: a
 `OTAGHOME_KEYSTORE_FILE` / `_PASSWORD` / `OTAGHOME_KEY_ALIAS` / `_PASSWORD` environment variables,
 or the keystore shared by the TV apps, `~/.signing/babadogan-tv-release.p12` (alias
 `babadogan-tv`), whose password Gradle reads from the macOS Keychain item
-`babadogan-tv-release-keystore`; without any of them, the machine's debug key with a warning. On
+`babadogan-tv-release-keystore`; without any of them, a plain `./gradlew assembleRelease` uses the
+machine's debug key with a warning, and `package.sh` stops. On
 another Mac, copy the keystore to the same place and add the password with
 `security add-generic-password -a "$USER" -s babadogan-tv-release-keystore -T /usr/bin/security -w`.
-`release-cert.sha256` records the expected certificate and `package.sh` warns on a mismatch. A
-different key means installed TVs cannot update without uninstalling first.
+`release-cert.sha256` records the expected certificate. `package.sh` checks the built APK against
+it before anything is copied: a mismatch, a missing `apksigner` (it is looked up under
+`ANDROID_HOME`) or a missing fingerprint ends the script with an error and an empty `dist/`. A
+different key means installed TVs cannot update without uninstalling first. For a local test
+build that will never be published, `OTAGHOME_ALLOW_TEST_SIGNING=1 ./package.sh` packages it
+anyway, with a warning.
 
 ## Try it on a TV
 
@@ -61,7 +66,7 @@ merged and focus ends up somewhere unexpected.
 | `ThemeMode.kt` | Theme modes, palettes, colour roles, Material 3 corner scale |
 | `BackdropColors.kt`, `ArtColor.kt`, `ColorMath.kt` | Contrast, colours read from pictures, HSV ↔ RGB |
 | `Weather.kt`, `UpTargets.kt`, `RoomyBringIntoView.kt`, `NetworkStatus.kt` | Weather model and client, Up navigation, scroll margins, network icon |
-| `Display.kt` | Tabs (`HomeTab`), card opacity, clock format, card size, start tab, remote navigation, settings backup format |
+| `Display.kt` | Tabs (`HomeTab`), card opacity, clock format, card size, start tab, remote navigation, settings backup format with its type table, type-safe preference reads (`TypeSafePrefs`) |
 | `DeviceImages.kt` | Pure device-image catalog, folder/MediaStore scanning, scaled bitmap decoding and cover import |
 | `PinLock.kt` | Optional salted SHA-256 PIN lock (`LockSettings`, `PinLock`, `PinDialog`) and `ConfirmDialog` |
 | `SelfUpdate.kt` | Update check & schedule against GitHub releases, download with digest check, install, restart |
